@@ -1,0 +1,28 @@
+{
+    "data-share":
+    {
+        "shares":
+        [
+            {
+                "name": "fnradio",
+                "permission":
+                {
+                    "rw":
+                    [
+                        "docker-fnradio"
+                    ]
+                }
+            },
+            {
+                "name": "fnradio/data",
+                "permission":
+                {
+                    "rw":
+                    [
+                        "docker-fnradio"
+                    ]
+                }
+            }
+        ]
+    }
+}

@@ -1,0 +1,15 @@
+#!/bin/bash
+# 配置页打开前：回显当前真实端口（不依赖 wizard 静态 initValue）
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+LIB=""
+for d in "$SELF_DIR/../target/bin" "$SELF_DIR/../bin" \
+         /var/apps/fnradio/target/bin /vol1/@appcenter/fnradio/bin; do
+    [ -f "$d/gradio-lib.sh" ] && { LIB="$d/gradio-lib.sh"; break; }
+done
+[ -f "$LIB" ] || exit 0
+# shellcheck source=/dev/null
+. "$LIB"
+gradio_find_payload >/dev/null 2>&1 || exit 0
+echo "wizard_access_port=$(gradio_read_port)"
+echo "wizard_data_dir=$(gradio_read_data_dir)"
+exit 0

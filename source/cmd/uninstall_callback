@@ -1,0 +1,34 @@
+#!/bin/bash
+# 卸载回调（Go 原生版）：停服务（Go 内部恢复官方音乐 socket）；按卸载向导处理数据
+#   wizard_data_action=keep（默认）→ 数据保留，重装继承
+#   wizard_data_action=delete      → 清空数据目录内容（带路径深度护栏）
+APP="fnradio"
+ACTION="${wizard_data_action:-keep}"
+ETC="${TRIM_PKGETC:-/vol1/@appconf/$APP}"
+PAYLOAD="${TRIM_APPDEST:-/vol1/@appcenter/$APP}"
+
+# ---- 停 Go 服务（SIGTERM：二进制内部恢复官方音乐 socket + 清理）----
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$SELF_DIR/main" ]; then
+    "$SELF_DIR/main" stop >/dev/null 2>&1 || true
+fi
+# 兜底：残留进程直接清（kill -9 不给 restore 机会，socket 恢复由 install 时 takeover 补）
+pgrep -f "bin/fnradio[ ]" | xargs -r kill 2>/dev/null
+rm -f "$PAYLOAD/gr-gw.sock" 2>/dev/null
+
+# ---- 数据处理（仅 delete 时清空数据目录内容）----
+if [ "$ACTION" = "delete" ]; then
+    DATA_DIR="$(tr -d '\n' < "$ETC/data_dir.conf" 2>/dev/null)"
+    [ -n "$DATA_DIR" ] || DATA_DIR="/vol1/@appdata/$APP/data"
+    P="$(readlink -f "$DATA_DIR" 2>/dev/null || echo "$DATA_DIR")"
+    depth="$(echo "$P" | awk -F/ '{print NF-1}')"
+    # 护栏：只清空「深度 ≥3」的目录内容，拒绝根/卷根/一级目录，防止误删
+    if [ "$depth" -ge 3 ] && [ -d "$P" ]; then
+        find "$P" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
+        echo "[$(date '+%F %T')] uninstall: data deleted under $P" >> /tmp/fnradio-uninstall.log 2>/dev/null
+    else
+        echo "跳过删除（路径过浅或不存在，请手动清理）：$P (depth=$depth)" >&2
+    fi
+fi
+
+exit 0

@@ -1,0 +1,23 @@
+#!/bin/bash
+# 升级回调：payload 覆盖后恢复服务（端口沿用升级前持久化的值）
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+LIB=""
+for d in "$SELF_DIR/../target/bin" "$SELF_DIR/../bin" \
+         /var/apps/fnradio/target/bin /vol1/@appcenter/fnradio/bin; do
+    [ -f "$d/gradio-lib.sh" ] && { LIB="$d/gradio-lib.sh"; break; }
+done
+[ -f "$LIB" ] || { echo "ERROR: 未找到运行库"; exit 1; }
+# shellcheck source=/dev/null
+. "$LIB"
+for i in $(seq 1 10); do
+    gradio_find_payload >/dev/null 2>&1 && break
+    sleep 2
+done
+
+PORT="${wizard_access_port:-}"
+gradio_valid_port "$PORT" || PORT="$(gradio_read_port)"
+gradio_write_port "$PORT"
+gradio_fix_ui_config "$PORT"
+TRIM_APPNAME="$GRADIO_NAME" "$SELF_DIR/main" start || exit 1
+echo "升级完成，端口 ${PORT}"
+exit 0

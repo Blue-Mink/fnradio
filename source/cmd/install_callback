@@ -1,0 +1,43 @@
+#!/bin/bash
+# 安装回调：校验向导端口/数据目录 → 持久化 → main start
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+gradio_fail_fast() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        echo "安装失败：$1" >>"$TRIM_TEMP_LOGFILE" 2>/dev/null
+    fi
+    echo "ERROR: $1" >&2
+    exit 1
+}
+LIB=""
+for d in "$SELF_DIR/../target/bin" "$SELF_DIR/../bin" \
+         /var/apps/fnradio/target/bin /vol1/@appcenter/fnradio/bin; do
+    [ -f "$d/gradio-lib.sh" ] && { LIB="$d/gradio-lib.sh"; break; }
+done
+[ -f "$LIB" ] || gradio_fail_fast "未找到运行库 gradio-lib.sh（payload 未部署？）"
+# shellcheck source=/dev/null
+. "$LIB"
+
+# payload 部署与回调存在轻微时序差，最多等 30s
+for i in $(seq 1 15); do
+    gradio_find_payload >/dev/null 2>&1 && break
+    sleep 2
+done
+gradio_find_payload >/dev/null 2>&1 || gradio_fail_fast "未找到应用 payload 目录"
+
+PORT="${wizard_access_port:-$GRADIO_DEFAULT_PORT}"
+gradio_valid_port "$PORT" || gradio_fail_fast "无效的端口号：$PORT"
+gradio_write_port "$PORT"
+gradio_fix_ui_config "$PORT"
+gradio_log "安装端口: $PORT"
+
+DATA_DIR="${wizard_data_dir:-$(gradio_read_data_dir)}"
+case "$DATA_DIR" in /*) : ;; *) gradio_fail_fast "数据目录必须为绝对路径：$DATA_DIR" ;; esac
+gradio_write_data_dir "$DATA_DIR"
+mkdir -p "$DATA_DIR" 2>/dev/null
+gradio_log "安装数据目录: $DATA_DIR"
+
+TRIM_APPNAME="$GRADIO_NAME" TRIM_PKGDIR="$(gradio_find_payload)" "$SELF_DIR/main" start \
+    || gradio_fail_fast "服务启动失败，请检查端口 ${PORT} 是否被占用"
+
+gradio_log "安装完成。访问入口: http://<NAS_IP>:${PORT}/ 统一网关: ${GRADIO_GW_PREFIX}/"
+exit 0

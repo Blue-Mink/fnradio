@@ -1,0 +1,14 @@
+{
+    ".url": {
+        "fnradio.Application": {
+            "title": "世界之声",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "http",
+            "url": "/app/fnradio/",
+            "gatewaySocket": "gr-gw.sock",
+            "gatewayPrefix": "/app/fnradio",
+            "allUsers": false
+        }
+    }
+}

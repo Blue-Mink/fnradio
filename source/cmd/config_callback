@@ -1,0 +1,46 @@
+#!/bin/bash
+# 配置保存回调：端口/数据目录变更闭环（Go 原生版）
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+fail() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        echo "配置变更失败：$1" >>"$TRIM_TEMP_LOGFILE" 2>/dev/null
+    fi
+    echo "ERROR: $1" >&2
+    exit 1
+}
+LIB=""
+for d in "$SELF_DIR/../target/bin" "$SELF_DIR/../bin" \
+         /var/apps/fnradio/target/bin /vol1/@appcenter/fnradio/bin; do
+    [ -f "$d/gradio-lib.sh" ] && { LIB="$d/gradio-lib.sh"; break; }
+done
+[ -f "$LIB" ] || fail "未找到运行库 gradio-lib.sh"
+# shellcheck source=/dev/null
+. "$LIB"
+
+PORT="${wizard_access_port:-}"
+OLD_PORT="$(gradio_read_port)"
+gradio_valid_port "$PORT" || PORT="$OLD_PORT"
+
+DATA_DIR_CHANGED=0
+DATA_DIR="${wizard_data_dir:-}"
+if [ -n "$DATA_DIR" ]; then
+    case "$DATA_DIR" in
+        /*)
+            OLD_DATA_DIR="$(gradio_read_data_dir)"
+            if [ "$DATA_DIR" != "$OLD_DATA_DIR" ]; then
+                gradio_write_data_dir "$DATA_DIR"
+                DATA_DIR_CHANGED=1
+                gradio_log "数据目录变更: ${OLD_DATA_DIR} -> ${DATA_DIR}"
+            fi
+            ;;
+        *) fail "数据目录必须为绝对路径：$DATA_DIR" ;;
+    esac
+fi
+
+gradio_log "配置变更: 端口 ${OLD_PORT} -> ${PORT}${DATA_DIR_CHANGED:+，数据目录已迁移}"
+gradio_write_port "$PORT"
+gradio_fix_ui_config "$PORT"
+TRIM_APPNAME="$GRADIO_NAME" "$SELF_DIR/main" restart || fail "服务重启失败（端口 ${PORT} 可能被占用）"
+
+gradio_log "端口配置已生效：http://<NAS_IP>:${PORT}/"
+exit 0

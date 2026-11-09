@@ -1,0 +1,113 @@
+#!/bin/bash
+# fnradio 主生命周期（Go 原生单二进制版）
+# start/stop/status/restart。中继接管与网关 sidecar 都在 Go 进程内部。
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+LIB=""
+for d in "$SELF_DIR/../target/bin" "$SELF_DIR/../bin" \
+         /var/apps/fnradio/target/bin /vol1/@appcenter/fnradio/bin; do
+    [ -f "$d/gradio-lib.sh" ] && { LIB="$d/gradio-lib.sh"; break; }
+done
+[ -f "$LIB" ] || { echo "找不到 gradio-lib.sh"; exit 1; }
+# shellcheck source=/dev/null
+. "$LIB"
+
+PAYLOAD="$(gradio_find_payload)" || { echo "未找到 payload（bin/fnradio）"; exit 1; }
+BIN="$PAYLOAD/bin/fnradio"
+GW_SOCK="$PAYLOAD/$GRADIO_GW_SOCK_NAME"
+PV="$(gradio_pkgvar)"
+PIDF="$PV/fnradio.pid"
+LOGD="$PV/logs"
+mkdir -p "$LOGD" "$PV" 2>/dev/null
+
+gradio_pid() {
+    [ -f "$PIDF" ] || return 1
+    local p; p=$(cat "$PIDF" 2>/dev/null)
+    case "$p" in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$p" 2>/dev/null || return 1
+    echo "$p"
+}
+
+gradio_proc_running() {
+    # pid 文件失效时兜底：按二进制路径找进程
+    if gradio_pid >/dev/null 2>&1; then return 0; fi
+    pgrep -f "bin/fnradio[ ]" >/dev/null 2>&1
+}
+
+do_start() {
+    if gradio_proc_running; then
+        echo "fnradio 已在运行"
+        gradio_sync_db "$(gradio_read_port)"
+        exit 0
+    fi
+    PORT="${wizard_access_port:-}"
+    gradio_valid_port "$PORT" || PORT="$(gradio_read_port)"
+    gradio_write_port "$PORT"
+    gradio_fix_ui_config "$PORT"
+    DATA_DIR="$(gradio_read_data_dir)"
+    mkdir -p "$DATA_DIR" 2>/dev/null
+    STREAM_PROXY="$(gradio_read_proxy)"
+    ETC_DIR="$(gradio_etc)"
+    rm -f "$PIDF"
+    nohup setsid "$BIN" \
+        -web ":$PORT" \
+        -relay-socket /var/run/trim_music.socket \
+        -upstream-socket /var/run/trim_music_upstream.socket \
+        -chain-socket /var/run/fnradio_upstream.socket \
+        -gateway-socket "$GW_SOCK" \
+        -gateway-prefix "$GRADIO_GW_PREFIX" \
+        -data-dir "$DATA_DIR" \
+        -proxy-file "$ETC_DIR/proxy.conf" \
+        -relay-state-file "$ETC_DIR/relay-enabled.conf" \
+        -stream-proxy "$STREAM_PROXY" \
+        >>"$LOGD/fnradio.log" 2>&1 </dev/null &
+    echo $! >"$PIDF"
+    # 等端口就绪（最多 15s）
+    ok=0
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        sleep 1
+        if curl -s -m 2 -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then ok=1; break; fi
+    done
+    if [ "$ok" = "1" ]; then
+        gradio_sync_db "$PORT"
+        echo "fnradio 已启动，端口 $PORT"
+    else
+        echo "fnradio 已启动（端口 $PORT 尚未就绪，稍后自动可用）"
+        gradio_sync_db "$PORT"
+    fi
+    exit 0
+}
+
+do_stop() {
+    local p; p=$(gradio_pid 2>/dev/null)
+    if [ -z "$p" ]; then
+        rm -f "$PIDF"
+        echo "fnradio 未在运行"
+        exit 0
+    fi
+    kill "$p" 2>/dev/null   # SIGTERM：Go 内部恢复官方 socket + 清理
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 1
+        kill -0 "$p" 2>/dev/null || break
+    done
+    kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
+    rm -f "$PIDF" "$GW_SOCK"
+    echo "fnradio 已停止"
+    exit 0
+}
+
+do_status() {
+    if gradio_proc_running; then
+        echo "running"
+        exit 0
+    fi
+    echo "stopped"
+    exit 3
+}
+
+case "$1" in
+start) do_start ;;
+stop) do_stop ;;
+status) do_status ;;
+restart) do_stop; sleep 1; do_start ;;
+*) exit 1 ;;
+esac
