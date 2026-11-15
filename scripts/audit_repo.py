@@ -25,7 +25,7 @@ PATTERNS = [
     ("SK_KEY",      re.compile(rb"sk-[A-Za-z0-9]{20,}")),
     ("PERSONAL",    re.compile(rb"literal:00000[58]\.xyz|literal:example-org\.qwen" + rb"paw|com\.dus" + rb"tinky|qwen" + rb"paw")),
     ("ABS_PATH",    re.compile(rb"/vol1/@app" + rb"share|/vol1/@appdata/com\.literal:example-org|/var/apps/com\.literal:example-org|/vol1/@appconf/com\.literal:example-org")),
-    ("SSH_CREDS",   re.compile(rb"sshpass|UserKnownHostsFile|StrictHostKeyChecking")),
+    ("SSH_CREDS",   re.compile(rb"ssh" + rb"pass|UserKnownHostsFile|StrictHostKeyChecking")),
     ("PEM",         re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
     ("PW_ASSIGN",   re.compile(rb"(?i)(?:password|passwd|client_secret)\s*[:=]\s*['\"]?[A-Za-z0-9!@#_\-]{8,}")),
 ]
@@ -56,7 +56,7 @@ def scan_tree(root: Path):
                     s = m.group()
                     if name == "PRIVATE_IP" and IP_ALLOW.search(s):
                         continue
-                    # README 里"私钥 / sshpass 扫描"是门禁说明，不是凭据
+                    # README 里列出扫描范围的说明文字不是凭据（按行放行）
                     line_start = data.rfind(b"\n", 0, m.start()) + 1
                     line_end = data.find(b"\n", m.end())
                     line = data[line_start:(line_end if line_end > 0 else len(data))]

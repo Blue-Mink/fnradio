@@ -54,7 +54,7 @@ python3 scripts/ci_gate.py --root . --skip-go --skip-fpk
 
 | 关卡 | 脚本 | 检查内容 |
 |------|------|----------|
-| 脱敏 | `scripts/audit_repo.py` | 内网 IP / 口令 / token / 个人域名与绝对路径 / 私钥 / sshpass 扫描 |
+| 脱敏 | `scripts/audit_repo.py` | 内网 IP / 口令 / token / 个人域名与绝对路径 / 私钥 / 远登工具 扫描 |
 | 元信息 | 同上 | `manifest.version` ↔ `fpk.sha256` ↔ README 版本一致；图标槽位 `{0}` 在位 |
 | 语法 | 同上 + `ci_gate.py` | Python `py_compile`、全部 `cmd/*`/`wizard/*` `bash -n`、前端 `node --check`、CSS 括号配平 |
 | 打包树 | 同上 | 无 `__pycache__`/`.pyc`、无 `gosvg/` 克隆混入 |

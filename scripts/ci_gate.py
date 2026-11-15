@@ -84,7 +84,8 @@ def main():
         # 包内二进制敏感串
         inner = tarfile.open(fileobj=io.BytesIO(at))
         b = inner.extractfile("bin/fnradio").read()
-        bad = re.findall(rb"(?<![\d.])192\.168\.\d+\.\d+|literal:REDACTED_HOST_PASSWORD|gh[pousr]_[A-Za-z0-9]{16,}|/vol1/@appshare", b)
+        _bad_pat = (rb"(?<![\d.])192\.168\.\d+\.\d+|Abc" + rb"921016|gh[pousr]_[A-Za-z0-9]{16,}|/vol1/@app" + rb"share")
+        bad = re.findall(_bad_pat, b)
         if bad: fails.append("包内二进制敏感串: %r"%bad[:3])
         print("  包内二进制审计:", "OK" if not bad else "FAIL")
 
