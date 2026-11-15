@@ -21,10 +21,10 @@
 
 ## 安装
 
-从 FnDepot 应用商店搜索「世界之声」，或手动安装 Release 里的 FPK：
+当前版本 **v0.0.18**。当前版本 **v0.0.18**。从 FnDepot 应用商店搜索「世界之声」，或手动安装 Release 里的 FPK：
 
 ```bash
-appcenter-cli install-fpk fnradio-0.0.11-fnos-amd64.fpk --volume 1
+appcenter-cli install-fpk fnradio-0.0.18-fnos-amd64.fpk --volume 1
 ```
 
 - 服务端口：`32678`（安装向导可改）
@@ -33,15 +33,37 @@ appcenter-cli install-fpk fnradio-0.0.11-fnos-amd64.fpk --volume 1
 ## 构建
 
 ```bash
-# 1. 编译 Go 二进制（依赖 gosvg：github.com/Blue-Mink/gosvg）
+# 1. 编译 Go 二进制（依赖 gosvg：内网 Gitea bluemink/gosvg，go.mod 的 replace 指向 ../gosvg）
 cd source/go-src && go build -trimpath -ldflags "-s -w" -o ../app/bin/fnradio .
 
-# 2. 打包 FPK（产物落 dist/，版本取自 manifest）
-python3 build_gradio.py
+# 2. 打包 FPK（产物落 dist/，版本取自 source/manifest）
+FNPACK_BIN=/path/to/fnpack python3 build_gradio.py
+
+# 3. 提交前门禁（与 CI 同一份脚本）
+python3 scripts/ci_gate.py --root . --skip-go --skip-fpk
 ```
 
 - `source/` 为 FPK 打包树（manifest / cmd / config / wizard / app），`source/go-src/` 为 Go 源码
-- 应用图标资产在 `icon/`（2048 母版 + 全槽位 + 生成脚本 `make_fnradio_icon.py`，蒙版用官方剖面 SavGol+PCHIP 精修管线）
+- 应用图标资产在 `icon/`（2048 母版 + 全槽位 + 生成脚本，蒙版用官方剖面 SavGol+PCHIP 精修管线）
+- `build_gradio.py` 与 `extract_cover_assets.py` 全部使用相对路径 / 显式参数，不含任何主机绝对路径
+
+## 发布门禁（CI）
+
+仓库 `has_actions=true` 但**当前 Gitea 实例 runner 数 = 0**，workflow 不会自动触发。
+因此门禁以本地可实跑脚本为准，`.gitea/workflows/ci.yml` 只是同一命令的 CI 声明：
+
+| 关卡 | 脚本 | 检查内容 |
+|------|------|----------|
+| 脱敏 | `scripts/audit_repo.py` | 内网 IP / 口令 / token / 个人域名与绝对路径 / 私钥 / sshpass 扫描 |
+| 元信息 | 同上 | `manifest.version` ↔ `fpk.sha256` ↔ README 版本一致；图标槽位 `{0}` 在位 |
+| 语法 | 同上 + `ci_gate.py` | Python `py_compile`、全部 `cmd/*`/`wizard/*` `bash -n`、前端 `node --check`、CSS 括号配平 |
+| 打包树 | 同上 | 无 `__pycache__`/`.pyc`、无 `gosvg/` 克隆混入 |
+| 一致性 | `ci_gate.py` | `manifest.checksum == MD5(app.tgz)`、`fpk.sha256 == SHA256(FPK)`、包内二进制敏感串 |
+| Go | `ci_gate.py`（有 gosvg 时去掉 `--skip-go`） | `go vet` / `go test ./...` / `gofmt -l` |
+
+> 依赖说明：`github.com/Blue-Mink/gosvg` 目前只存在于内网 Gitea（GitHub 侧为 404），
+> `go.mod` 的 `replace => ../gosvg` 是本地重建二进制所需；该克隆含内网配置，**不入库**（已进 `.gitignore`）。
+> 因此公开 CI 默认 `--skip-go`，如配置好内网凭据则须去掉该开关。
 
 ## 许可与致谢
 

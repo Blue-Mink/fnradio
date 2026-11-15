@@ -47,6 +47,83 @@ func decadeZh(name string) string {
 	return n + " 年代"
 }
 
+// tagGroups 把流派标签按音乐家族拆成多个平铺分组（不做二级页）。
+// 键顺序即首页展示顺序；每张卡仍走原有 tag 查询，无新接口。
+var tagGroups = []struct {
+	Key   string
+	Zh    string
+	En    string
+	Names []string
+}{
+	{"popular", "流行热播", "Popular & Hits", []string{
+		"pop", "hits", "top 40", "dance", "pop rock", "pop music",
+		"adult contemporary", "adult hits", "classic hits", "oldies",
+		"variety", "entertainment", "disco", "chart", "top",
+	}},
+	{"styles", "风格", "Styles", []string{
+		"rock", "classic rock", "alternative", "metal", "punk", "indie",
+		"jazz", "classical", "opera", "blues", "folk", "country",
+		"soul", "funk", "reggae", "latin", "salsa", "hip hop", "rap",
+		"gospel", "christian", "religious", "world", "african music",
+		"acoustic", "active rock", "adult album alternative",
+	}},
+	{"electronic", "电子舞曲", "Electronic", []string{
+		"electronic", "edm", "house", "techno", "trance", "dubstep",
+		"drum and bass", "electro", "synthpop", "ai music",
+	}},
+	{"talk", "资讯谈话", "News & Talk", []string{
+		"news", "talk", "news talk", "sports", "public radio",
+		"community radio", "local news", "information", "culture",
+	}},
+	{"moods", "场景氛围", "Moods & Scenes", []string{
+		"ambient", "chillout", "lounge", "easy listening", "sleep",
+		"study", "workout", "party", "driving", "coffee", "romantic",
+	}},
+}
+
+// tagGroupZh / tagGroupEn 中文标签补全（不在 PinnedTags 白名单里的新标签）。
+var tagGroupZh = map[string]string{
+	"pop": "流行", "hits": "热播", "top 40": "电台榜", "dance": "舞曲",
+	"pop rock": "流行摇滚", "pop music": "流行音乐",
+	"adult contemporary": "成人当代", "adult hits": "成人热播",
+	"classic hits": "经典金曲", "oldies": "怀旧",
+	"variety": "综合", "entertainment": "娱乐", "disco": "迪斯科",
+	"chart": "排行榜", "top": "榜单",
+	"rock": "摇滚", "classic rock": "经典摇滚", "alternative": "另类",
+	"metal": "金属", "punk": "朋克", "indie": "独立",
+	"jazz": "爵士", "classical": "古典", "opera": "歌剧",
+	"blues": "布鲁斯", "folk": "民谣", "country": "乡村",
+	"soul": "灵魂", "funk": "放克", "reggae": "雷鬼",
+	"latin": "拉丁", "salsa": "萨尔萨", "hip hop": "嘻哈",
+	"rap": "说唱", "gospel": "福音", "christian": "基督教",
+	"religious": "宗教", "world": "世界音乐", "african music": "非洲音乐",
+	"acoustic": "原声", "active rock": "硬摇滚",
+	"adult album alternative": "成人另类",
+	"electronic": "电子", "edm": "电子舞曲", "house": "浩室",
+	"techno": "科技舞曲", "trance": "迷幻", "dubstep": "回响贝斯",
+	"drum and bass": "鼓打贝斯", "electro": "电音",
+	"synthpop": "合成器流行", "ai music": "AI 音乐",
+	"news": "新闻", "talk": "谈话", "news talk": "新闻谈话",
+	"sports": "体育", "public radio": "公共广播",
+	"community radio": "社区广播", "local news": "本地新闻",
+	"information": "资讯", "culture": "文化",
+	"ambient": "氛围", "chillout": "弛放", "lounge": "沙发音乐",
+	"easy listening": "轻音乐", "sleep": "睡眠", "study": "学习",
+	"workout": "健身", "party": "派对", "driving": "驾车",
+	"coffee": "咖啡", "romantic": "浪漫",
+}
+
+// groupLabel 优先用 PinnedTags 的中文，再补本表，最后回落原文。
+func groupLabel(en string) string {
+	if v := pinnedZh(en); v != en {
+		return v
+	}
+	if v, ok := tagGroupZh[en]; ok {
+		return v
+	}
+	return en
+}
+
 // Categories 返回按飞牛音乐排序的标签分类（name/label/count），供首页分类卡片使用。
 // 顺序与 _virtual_playlist_vos 注入到飞牛音乐「世界之声」歌单的分类卡片完全一致。
 func (r *Relay) Categories() []map[string]any {
@@ -67,19 +144,45 @@ func (r *Relay) Categories() []map[string]any {
 	return out
 }
 
-// HomeCategories 返回首页分组分类（流派/年龄/国家/语言），供新版首页多分组渲染。
+// HomeCategories 返回首页分组分类（多组平铺，不做二级页）。
+// 原 37 张混在一起的「流派」按 tagGroups 拆成流行热播/风格/电子舞曲/资讯谈话/场景氛围；
+// 年代/国家/语言仍各自一组。所有卡沿用原有 tag 查询，无新接口。
 func (r *Relay) HomeCategories() map[string]any {
-	genres := make([]map[string]any, 0)
+	// 先把 getTags() 建成 name -> VO，按组白名单取，缺失的组标签按 0 台补位。
+	byName := map[string]map[string]any{}
 	for _, t := range r.getTags() {
 		name := strings.TrimSpace(core.AsStr(t["name"]))
 		if name == "" {
 			continue
 		}
-		genres = append(genres, map[string]any{
-			"name": name, "label": pinnedZh(name),
+		byName[strings.ToLower(name)] = map[string]any{
+			"name": name, "label": groupLabel(name),
 			"count": core.AsInt(t["stationcount"]), "icon": cover.TagIcon(name),
-		})
+		}
 	}
+
+	out := map[string]any{}
+	for _, grp := range tagGroups {
+		items := make([]map[string]any, 0, len(grp.Names))
+		for _, n := range grp.Names {
+			vo := byName[strings.ToLower(n)]
+			if vo == nil {
+				vo = map[string]any{
+					"name": n, "label": groupLabel(n),
+					"count": 0, "icon": cover.TagIcon(n),
+				}
+			}
+			items = append(items, vo)
+		}
+		out[grp.Key] = items
+	}
+	out["_groups"] = func() []map[string]any {
+		g := make([]map[string]any, 0, len(tagGroups))
+		for _, x := range tagGroups {
+			g = append(g, map[string]any{"key": x.Key, "zh": x.Zh, "en": x.En})
+		}
+		return g
+	}()
 
 	decades := make([]map[string]any, 0)
 	for _, d := range r.getDecades() {
@@ -118,12 +221,10 @@ func (r *Relay) HomeCategories() map[string]any {
 		})
 	}
 
-	return map[string]any{
-		"genres":    genres,
-		"decades":   decades,
-		"countries": countries,
-		"languages": languages,
-	}
+	out["decades"] = decades
+	out["countries"] = countries
+	out["languages"] = languages
+	return out
 }
 
 func (r *Relay) tagPlaylistVO(tag string) map[string]any {

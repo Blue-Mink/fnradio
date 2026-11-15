@@ -231,6 +231,12 @@ img { display: block; }
   color: var(--label);
 }
 .icon-btn:active { transform: scale(0.92); }
+/* 顶栏右侧：语言 / 深浅模式按钮不要圆形灰底外框，纯图标点击区 */
+.tb-actions .icon-btn {
+  background: transparent;
+  border-radius: 0;
+}
+.tb-actions .icon-btn:active { transform: none; opacity: 0.45; }
 
 /* 搜索框（胶囊） */
 .search-box {
@@ -397,6 +403,7 @@ img { display: block; }
    ============================================================ */
 /* 分类标签卡片（对齐飞牛音乐歌单卡片） */
 .cat-grid {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
@@ -450,26 +457,53 @@ img { display: block; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* 分类卡渐变盘（循环取色） */
-.cat-card:nth-child(6n+1) { background: linear-gradient(135deg, #0a84ff, #5e5ce6); }
-.cat-card:nth-child(6n+2) { background: linear-gradient(135deg, #30d158, #0a84ff); }
-.cat-card:nth-child(6n+3) { background: linear-gradient(135deg, #bf5af2, #5e5ce6); }
-.cat-card:nth-child(6n+4) { background: linear-gradient(135deg, #ff9f0a, #ff375f); }
-.cat-card:nth-child(6n+5) { background: linear-gradient(135deg, #ff375f, #bf5af2); }
-.cat-card:nth-child(6n+6) { background: linear-gradient(135deg, #64d2ff, #0a84ff); }
+.cat-card[data-hue="0"] { background: linear-gradient(135deg, #0a84ff, #5e5ce6); }
+.cat-card[data-hue="1"] { background: linear-gradient(135deg, #30d158, #0a84ff); }
+.cat-card[data-hue="2"] { background: linear-gradient(135deg, #bf5af2, #5e5ce6); }
+.cat-card[data-hue="3"] { background: linear-gradient(135deg, #ff9f0a, #ff375f); }
+.cat-card[data-hue="4"] { background: linear-gradient(135deg, #ff375f, #bf5af2); }
+.cat-card[data-hue="5"] { background: linear-gradient(135deg, #64d2ff, #0a84ff); }
 
-/* 直接拖拽排序（手柄）+ 长按删除 */
+/* 拖动排序：dnd-kit 模型——固定 rect 快照 + 全卡纯 translate3d 让位 + DragOverlay 跟手
+   拖动全程不改 DOM 顺序，只在松手提交一次；所有位移走合成层，零逐帧 reflow。 */
 .cat-grid.reordering { touch-action: none; }
-.cat-card.dragging {
-  opacity: 0.4;
-  transform: scale(0.96);
+.cat-card.reorderable { touch-action: pan-y; }  /* 纵向滚页保留 */
+body.card-reordering { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+body.card-reordering .cat-card:active { transform: none; }
+/* 让位中的卡：过渡只作用于 transform（JS 内联设定），绝不能被 :active/hover 覆盖 */
+.cat-grid.reordering .cat-card {
+  /* 位移由 rAF 弹簧逐帧写 inline transform；不用 CSS transition（目标阶跃会重置起步速度） */
+  will-change: transform;
+}
+
+/* 占位洞：留在网格里(它自己也按 rectSortingStrategy 位移到目标槽位)，明确「松手落这里」。
+   不能写 transform:none —— 那会覆盖 JS 给洞算出的目标槽位位移。 */
+body.card-reordering .cat-card.is-ghost {
+  background: rgba(120, 120, 128, 0.10);
+  border: 2px dashed var(--blue);
+  box-shadow: none;
   pointer-events: none;
 }
-.cat-placeholder {
-  border-radius: var(--radius-card);
-  min-height: 64px;
-  background: rgba(255, 255, 255, 0.10);
-  border: 1.5px dashed rgba(255, 255, 255, 0.35);
+.cat-card.is-ghost > * { opacity: 0; }
+
+/* 跟手浮层：脱离文档流，只跟手指，换位不会瞬移。
+   关键：跟手阶段 transform 绝不能带 transition，否则每帧落后一拍（不跟手/不丝滑）；
+   松手落位由 JS 单独挂 transform 过渡。lifted 只做一次性 box-shadow/opacity 阴影过渡。 */
+.cat-card.drag-float {
+  position: fixed;
+  margin: 0;
+  z-index: 9999;
   pointer-events: none;
+  will-change: transform;
+  transition: none;
+  transform: scale(1.02);
+  opacity: 0.96;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+.cat-card.drag-float.lifted {
+  opacity: 1;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.34);
+  transition: box-shadow .16s ease, opacity .16s ease;
 }
 .reorder-hint {
   margin: 4px 8px 0;
@@ -477,23 +511,6 @@ img { display: block; }
   color: var(--label-3);
   text-align: center;
 }
-
-/* 拖拽手柄（右上角，6 点 grip） */
-.cat-card .cc-handle {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.72);
-  opacity: 0.55;
-  cursor: grab;
-  touch-action: none;
-}
-.cat-card .cc-handle:active { opacity: 1; cursor: grabbing; }
 
 /* 删除徽章（长按出现，左上角） */
 .cat-card .cc-del {
@@ -632,33 +649,88 @@ img { display: block; }
 
 
 /* ============================================================
-   底部 Dock（Apple Music 风：浮动圆角条，两端留边）
-   键盘弹出时整体滑出（不上移）
+   底部一体化面板：正在播放行 + Dock 连成整块（参考设计）
+   同宽、同底色、无独立圆角/阴影/分割线、无进度细线
    ============================================================ */
-.tab-bar {
+.bottom-dock {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: 0; right: 0; bottom: 0;
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
   z-index: 30;
-  display: flex;
-  padding: 6px 0 calc(env(safe-area-inset-bottom, 0px) + 6px);
-  border-radius: 0;
-  border-top: 0.5px solid var(--separator);
   background: var(--glass-strong);
   backdrop-filter: blur(var(--blur)) saturate(180%);
   -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
   box-shadow: 0 -1px 8px rgba(0, 0, 0, 0.06);
   transition: transform 0.32s var(--ease-sheet), opacity 0.25s;
 }
-.tab-bar.kb-hidden {
+.bottom-dock.kb-hidden {
   transform: translateY(150%);
   opacity: 0;
   pointer-events: none;
 }
+/* 正在播放行：面板内第一行，全宽、无圆角无阴影 */
+.player-bar {
+  position: relative;
+  left: auto;
+  transform: none;
+  bottom: auto;
+  width: 100%;
+  max-width: none;
+  z-index: auto;
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 16px 10px;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  cursor: pointer;
+  transition: none;
+}
+.player-bar.hidden { display: none; }
+.player-bar .pb-cover {
+  width: 52px; height: 52px; flex: 0 0 auto;
+  border-radius: 10px; background: var(--fill); overflow: hidden;
+  position: relative;
+}
+.player-bar .pb-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.player-bar .pb-cover .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.player-bar .pb-meta { flex: 1; min-width: 0; }
+.player-bar .pb-name {
+  font-size: 19px; font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.player-bar .pb-sub { display: none; }
+.player-bar .pb-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.player-bar .pb-btn {
+  width: 44px; height: 44px; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--label);
+  background: transparent; border: 0; padding: 0;
+}
+.player-bar .pb-btn:active { transform: scale(0.88); }
+.player-bar .pb-btn.pb-fav.on { color: var(--red); }
+/* Dock：面板内第二行，去掉 fixed 与上边框 */
+.tab-bar {
+  position: relative;
+  left: auto; right: auto; bottom: auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  z-index: auto;
+  display: flex;
+  padding: 4px 0 calc(env(safe-area-inset-bottom, 0px) + 8px);
+  border-radius: 0;
+  border-top: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  transition: none;
+}
+.tab-bar.kb-hidden { transform: none; opacity: 1; pointer-events: auto; }
 .tab-item {
   flex: 1;
   display: flex; flex-direction: column; align-items: center; gap: 3px;
@@ -671,70 +743,12 @@ img { display: block; }
 .tab-item.active { color: var(--blue); }
 
 /* ============================================================
-   毛玻璃迷你播放器条（浮在 TabBar 上方）
-   ============================================================ */
-.player-bar {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 68px);
-  width: calc(100% - 24px);
-  max-width: 600px;
-  z-index: 25;
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-card);
-  background: var(--glass-strong);
-  backdrop-filter: blur(var(--blur)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
-  box-shadow: var(--shadow-float);
-  cursor: pointer;
-  transition: transform 0.35s var(--ease-sheet), opacity 0.3s;
-}
-.player-bar.hidden {
-  transform: translateX(-50%) translateY(120%);
-  opacity: 0;
-  pointer-events: none;
-}
-.player-bar .pb-cover {
-  width: 42px; height: 42px; flex: 0 0 auto;
-  border-radius: 8px; background: var(--fill); overflow: hidden;
-  position: relative;
-}
-.player-bar .pb-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.player-bar .pb-cover .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-.player-bar .pb-meta { flex: 1; min-width: 0; }
-.player-bar .pb-name {
-  font-size: 14px; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.player-bar .pb-sub { font-size: 11px; color: var(--label-2); margin-top: 1px; }
-.player-bar .pb-btn {
-  width: 38px; height: 38px; flex: 0 0 auto;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: var(--blue);
-}
-.player-bar .pb-btn:active { transform: scale(0.88); }
-
-/* 播放中的进度条（底部细线） */
-.player-bar .pb-progress {
-  position: absolute; left: 10px; right: 10px; bottom: 2px;
-  height: 2.5px; border-radius: 2px; background: var(--fill);
-  overflow: hidden;
-}
-.player-bar .pb-progress .bar {
-  height: 100%; width: 0%;
-  background: var(--blue);
-  transition: width 0.3s linear;
-}
-
-/* ============================================================
    播放器卡片（Apple Music 风：非全屏底部圆角卡片）
    背景为轻遮罩，点遮罩关闭；卡片支持左右滑动手势
    ============================================================ */
 .player-sheet {
   position: fixed; inset: 0; z-index: 40;
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(0, 0, 0, 0.72);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.32s var(--ease-out);
@@ -980,3 +994,70 @@ img { display: block; }
   line-height: 1.55;
   color: var(--label-3);
 }
+
+/* ===== 0.0.18 播放大卡片 / 队列 / 背景锁 ===== */
+body.sheet-open { overflow: hidden !important; touch-action: none; }
+.player-sheet {
+  background: rgba(0, 0, 0, 0.72);          /* 加深：不再透出背景列表 */
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 60;
+}
+.player-sheet.open .ps-card { box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+.ps-card { will-change: transform; touch-action: none; }
+.ps-top { position: relative; flex: 0 0 auto; height: 26px; }
+.ps-top .ps-grabber { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); margin: 0; }
+.ps-close {
+  position: absolute; right: 12px; top: 4px; width: 30px; height: 30px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--label-2); border-radius: 50%; background: var(--fill);
+}
+.ps-live {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 11px; letter-spacing: 1px; text-transform: uppercase;
+  color: var(--red); font-weight: 600;
+}
+.eq, .qs-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.eq i, .qs-eq i { width: 2px; height: 100%; background: currentColor; border-radius: 1px; animation: eq 1s ease-in-out infinite alternate; }
+.eq i:nth-child(2), .qs-eq i:nth-child(2) { animation-delay: .25s; }
+.eq i:nth-child(3), .qs-eq i:nth-child(3) { animation-delay: .5s; }
+.eq i:nth-child(4) { animation-delay: .75s; }
+@keyframes eq { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+.ps-hint { text-align: center; line-height: 1.5; }
+/* 播放队列 */
+.queue-sheet {
+  position: fixed; inset: 0; z-index: 65;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  opacity: 0; pointer-events: none; transition: opacity .28s var(--ease-out);
+}
+.queue-sheet.open { opacity: 1; pointer-events: auto; }
+.qs-card {
+  position: absolute; left: 50%; bottom: 0; transform: translateX(-50%) translateY(100%);
+  width: 100%; max-width: 640px; max-height: min(72dvh, 620px);
+  display: flex; flex-direction: column;
+  background: var(--bg-elevated); border-radius: 22px 22px 0 0;
+  box-shadow: 0 -12px 40px rgba(0,0,0,.4);
+  transition: transform .38s var(--ease-sheet);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.queue-sheet.open .qs-card { transform: translateX(-50%) translateY(0); }
+.qs-head { position: relative; flex: 0 0 auto; padding: 10px 16px 8px; text-align: center; }
+.qs-grabber { width: 38px; height: 5px; border-radius: 3px; background: var(--label-3); margin: 0 auto 12px; }
+.qs-title { font-size: 17px; font-weight: 700; }
+.qs-close { position: absolute; right: 12px; top: 22px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: var(--label-2); border-radius: 50%; background: var(--fill); }
+.qs-now { flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--label-2); padding: 4px 18px 8px; text-transform: uppercase; letter-spacing: .5px; }
+.qs-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 12px 16px; }
+.qs-item {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 9px 10px; border-radius: 12px; text-align: left; color: var(--label);
+}
+.qs-item:active { background: var(--fill); }
+.qs-item.playing .qs-name { color: var(--blue); font-weight: 600; }
+.qs-cover { position: relative; flex: 0 0 auto; width: 44px; height: 44px; border-radius: 9px; overflow: hidden; background: var(--fill); display: flex; align-items: center; justify-content: center; color: var(--label-3); }
+.qs-cover img, .qs-cover .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.qs-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qs-name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qs-info { font-size: 12px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qs-eq { color: var(--blue); flex: 0 0 auto; }
+.qs-list .empty { padding: 30px 0; }

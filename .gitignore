@@ -2,3 +2,13 @@ dist/
 __pycache__/
 *.pyc
 *.fpk
+*.tgz
+# 本地依赖克隆（含内网凭据配置，绝不入库）
+source/gosvg/
+gosvg/
+# 工作区过程文件
+work/
+*_TODO.md
+GR_*.md
+frontend-v2/
+upstream/

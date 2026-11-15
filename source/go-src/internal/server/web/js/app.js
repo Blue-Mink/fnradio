@@ -10,6 +10,10 @@
   let countries = [];              // 国家列表
   let tags = [];                   // 标签列表（前 N 常用）
   let searchTimer = null;
+  let suppressCardClick = false;   // 拖拽/长按结束后吃掉那一次 click
+  let cardDelTimer = null;         // 删除叉自动收起计时
+  let cardClickTimer = null;       // suppressCardClick 的兜底清理
+  let delJustShown = 0;           // 长按出叉时间戳（短保护窗）
 
   /* ---------- DOM ---------- */
   const $ = function (id) { return document.getElementById(id); };
@@ -19,6 +23,21 @@
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // 颜色按「组内 key 字面序」分配：与渲染顺序无关，拖动/刷新都不变色；相邻卡不撞色
+  const HUE_CACHE = {};
+  function hueFor(group, keys) {
+    const id = String(group || 'misc');
+    if (!HUE_CACHE[id]) {
+      const sorted = keys.slice().sort(function (a, b) {
+        return String(a).localeCompare(String(b));
+      });
+      const map = {};
+      sorted.forEach(function (k, i) { map[String(k)] = i % 6; });
+      HUE_CACHE[id] = map;
+    }
+    return HUE_CACHE[id];
   }
 
   function stationOf(uuid) { return stationsCache[uuid]; }
@@ -164,6 +183,12 @@
     $('pb-sub').textContent = playerSubtitle(st);
     const iconUse = $('pb-toggle-icon');
     iconUse.setAttribute('href', st.playing ? '#i-pause' : '#i-play');
+    const favBtn = $('pb-fav');
+    if (favBtn) {
+      const on = store.favorites.has(st.current.stationuuid);
+      favBtn.querySelector('use').setAttribute('href', on ? '#i-heart-fill' : '#i-heart');
+      favBtn.classList.toggle('on', on);
+    }
 
     // 全屏 sheet
     const sCover = $('ps-cover');
@@ -212,6 +237,7 @@
 
   /* ---------- 视图切换 ---------- */
   function switchView(name) {
+    hideAllDelete();
     currentView = name;
     document.querySelectorAll('.view').forEach(function (v) {
       v.classList.toggle('active', v.getAttribute('data-view') === name);
@@ -277,18 +303,18 @@
     });
     const sub = opts.sub
       ? '<span class="cc-count">' + esc(opts.sub) + '</span>' : '';
-    // 可排序卡带拖拽手柄 + 删除徽章（长按出现）
-    const handle = opts.handle
-      ? '<span class="cc-handle"><svg width="15" height="15"><use href="#i-grip"/></svg></span>' : '';
-    const del = opts.handle
+    // 可排序卡：整卡直接拖动；移除叉长按出现并自动收起（不再需要拖拽手柄）
+    const reorderable = !!opts.handle;
+    const del = reorderable
       ? '<span class="cc-del"><svg width="11" height="11"><use href="#i-x"/></svg><span class="cc-del-txt">' + esc(i18n.t('home.deleteConfirm')) + '</span></span>' : '';
-    return '<button class="cat-card' + (opts.handle ? ' reorderable' : '') + '" data-action="' + esc(opts.action) + '"' +
+    const hue = ((Number(opts.hue) % 6) + 6) % 6 || 0;
+    return '<button class="cat-card' + (reorderable ? ' reorderable' : '') + '" data-hue="' + hue + '" data-action="' + esc(opts.action) + '"' +
       ' data-type="' + esc(opts.type || '') + '"' +
       ' data-key="' + esc(opts.key || '') + '"' +
       ' data-title="' + esc(opts.name || '') + '"' + dataAttr + '>' +
       '<span class="cc-text"><span class="cc-name">' + esc(opts.name) + '</span>' + sub + '</span>' +
       '<span class="cc-icon">' + (opts.iconSvg || '<svg width="18" height="18"><use href="#i-music"/></svg>') + '</span>' +
-      handle + del +
+      del +
     '</button>';
   }
 
@@ -305,26 +331,51 @@
   // 按已存顺序渲染一组分类卡（过滤已隐藏的卡）
   function renderCatGroup(group, cards, mapper) {
     const visible = cards.filter(function (c) { return !store.hiddenCats.has(group, mapper(c).key); });
+    const keys = visible.map(function (c) { return mapper(c).key; });
+    const hues = hueFor(group, keys);
     const ordered = store.order.apply(group, visible, function (c) { return mapper(c).key; });
-    return ordered.map(function (c) { return catCardHtml(mapper(c)); }).join('');
+    return ordered.map(function (c) {
+      const o = mapper(c); o.hue = hues[String(o.key)] || 0; return catCardHtml(o);
+    }).join('');
+  }
+
+  const DYNAMIC_GROUP_KEYS = ['popular', 'styles', 'electronic', 'talk', 'moods'];
+  function renderDynamicGroups() {
+    const host = $('home-dynamic-groups');
+    if (!host) return;
+    const meta = homeCats._groups || [];
+    const list = meta.length ? meta : DYNAMIC_GROUP_KEYS.map(function (k) { return {key: k}; });
+    let html = '';
+    list.forEach(function (g) {
+      if (!(homeCats[g.key] || []).length) return;
+      html += '<div class="group"><div class="group-title">' + esc(i18n.t('group.' + g.key)) + '</div>' +
+              '<div class="cat-grid" id="home-' + esc(g.key) + '"></div></div>';
+    });
+    host.innerHTML = html;
+    list.forEach(function (g) {
+      if (!$('home-' + g.key)) return;
+      setHomeGroup('home-' + g.key, renderCatGroup(g.key, homeCats[g.key] || [], function (c) {
+        return { action: 'cat', type: 'genre', key: c.name,
+          name: catLabel(c.name, c.label), handle: true,
+          sub: countSub(c.count), iconSvg: catIcon(c.icon),
+          data: { tag: c.name, label: c.label || '' } };
+      }));
+    });
   }
 
   function renderHome() {
     // 分类（快速）：随机 + 热门
     setHomeGroup('home-quick', catCardHtml({
-      action: 'random', type: 'quick', key: 'random',
+      action: 'random', type: 'quick', key: 'random', hue: 0,
       name: i18n.t('home.random'), sub: i18n.t('quick.randomSub'),
       iconSvg: '<svg width="18" height="18"><use href="#i-shuffle"/></svg>',
     }) + catCardHtml({
-      action: 'hot', type: 'quick', key: 'hot',
+      action: 'hot', type: 'quick', key: 'hot', hue: 1,
       name: i18n.t('home.hot'), sub: i18n.t('home.hotSub'),
       iconSvg: '<svg width="18" height="18"><use href="#i-flame"/></svg>',
     }));
 
-    setHomeGroup('home-genres', renderCatGroup('genres', homeCats.genres || [], function (c) {
-      return { action: 'cat', type: 'genre', key: c.name, name: catLabel(c.name, c.label), handle: true,
-        sub: countSub(c.count), iconSvg: catIcon(c.icon), data: { tag: c.name, label: c.label || '' } };
-    }));
+    renderDynamicGroups();
 
     setHomeGroup('home-decades', renderCatGroup('decades', homeCats.decades || [], function (c) {
       return { action: 'cat', type: 'decade', key: c.name, name: catLabel(c.name, c.label), handle: true,
@@ -350,7 +401,10 @@
     try {
       const data = await api.categories();
       if (data && typeof data === 'object') {
-        if (Array.isArray(data.genres)) homeCats.genres = data.genres;
+        if (Array.isArray(data._groups)) homeCats._groups = data._groups;
+        DYNAMIC_GROUP_KEYS.forEach(function (k) {
+          if (Array.isArray(data[k])) homeCats[k] = data[k];
+        });
         if (Array.isArray(data.decades)) homeCats.decades = data.decades;
         if (Array.isArray(data.countries)) homeCats.countries = data.countries;
         if (Array.isArray(data.languages)) homeCats.languages = data.languages;
@@ -365,14 +419,16 @@
   function renderManualCards() {
     const list = manualStationList();
     let html = catCardHtml({
-      action: 'manual-add', type: 'manual', key: '__add__',
+      action: 'manual-add', type: 'manual', key: '__add__', hue: 0,
       name: i18n.t('manual.addCard'), sub: i18n.t('manual.emptySub'),
       iconSvg: '<svg width="18" height="18"><use href="#i-plus"/></svg>',
     });
+    const mkeys = list.map(function (s) { return s.stationuuid; });
+    const mhues = hueFor('manual', mkeys);
     const ordered = store.order.apply('manual', list, function (s) { return s.stationuuid; });
     html += ordered.map(function (s) {
       return catCardHtml({
-        action: 'manual-play', type: 'manual', key: s.stationuuid, handle: true,
+        action: 'manual-play', type: 'manual', key: s.stationuuid, handle: true, hue: mhues[String(s.stationuuid)] || 0,
         name: s.name, sub: '', iconSvg: '<svg width="18" height="18"><use href="#i-music"/></svg>',
         data: { uuid: s.stationuuid },
       });
@@ -382,10 +438,10 @@
 
   /* ---------- 首页卡片：拖拽手柄排序 + 长按删除 ---------- */
   const GROUP_BY_ID = {
-    'home-genres': 'genres', 'home-decades': 'decades',
-    'home-countries': 'countries', 'home-languages': 'languages',
-    'home-manual': 'manual',
+    'home-decades': 'decades', 'home-countries': 'countries',
+    'home-languages': 'languages', 'home-manual': 'manual',
   };
+  DYNAMIC_GROUP_KEYS.forEach(function (k) { GROUP_BY_ID['home-' + k] = k; });
 
   function isReorderableCard(cardEl) {
     return !!(cardEl && cardEl.classList.contains('cat-card') && cardEl.classList.contains('reorderable'));
@@ -401,88 +457,292 @@
     store.order.set(group, keys);
   }
 
-  // 直接拖拽手柄排序（无长按）：按住手柄即可拖动换位
-  function bindReorder() {
-    const container = $('view-home');
-    if (!container) return;
-    let drag = null;   // {grid, card, ph}
-
-    function clearDrag() {
-      if (!drag) return;
-      const ph = drag.ph, card = drag.card, grid = drag.grid;
-      if (ph && ph.parentNode) {
-        ph.parentNode.insertBefore(card, ph);
-        ph.parentNode.removeChild(ph);
-      }
-      card.classList.remove('dragging');
-      card.style.cssText = '';
-      grid.classList.remove('reordering');
-      saveGroupOrder(grid);
-      drag = null;
-    }
-
-    container.addEventListener('pointerdown', function (e) {
-      const handle = e.target.closest('.cc-handle');
-      if (!handle) return;
-      const card = handle.closest('.cat-card');
-      if (!card || !isReorderableCard(card)) return;
-      const grid = card.closest('.cat-grid');
-      if (!grid || !GROUP_BY_ID[grid.id]) return;
-      if (e.cancelable) e.preventDefault();
-      const ph = card.cloneNode(false);
-      ph.className = 'cat-placeholder';
-      ph.removeAttribute('data-action'); ph.removeAttribute('data-key'); ph.removeAttribute('data-type');
-      card.parentNode.insertBefore(ph, card.nextSibling);
-      grid.classList.add('reordering');
-      card.classList.add('dragging');
-      drag = { grid: grid, card: card, ph: ph };
-    });
-
-    container.addEventListener('pointermove', function (e) {
-      if (!drag) return;
-      if (e.cancelable) e.preventDefault();
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      const target = el && el.closest('.cat-card');
-      if (target && target !== drag.card && target.parentNode === drag.grid && isReorderableCard(target)) {
-        const r = target.getBoundingClientRect();
-        const after = e.clientX > r.left + r.width / 2 || e.clientY > r.top + r.height / 2;
-        if (after) target.parentNode.insertBefore(drag.ph, target.nextSibling);
-        else target.parentNode.insertBefore(drag.ph, target);
-      }
-    });
-
-    container.addEventListener('pointerup', clearDrag);
-    container.addEventListener('pointercancel', clearDrag);
+  /* ---------- 首页卡片手势：整卡直接拖动排序 + 长按移除（自动收起） ---------- */
+  // 移除叉显示后一段时间无操作自动收起；显示 / 二次确认时重置计时
+  function armDelAutoHide() {
+    if (cardDelTimer) clearTimeout(cardDelTimer);
+    cardDelTimer = setTimeout(function () { hideAllDelete(); }, 4500);
+  }
+  function showCardDel(card) {
+    hideAllDelete();
+    card.classList.add('del-mode');
+    armDelAutoHide();
+  }
+  // 吞掉下一次 click（拖拽/长按后浏览器仍会补发 click）
+  function swallowNextClick() {
+    suppressCardClick = true;
+    if (cardClickTimer) clearTimeout(cardClickTimer);
+    cardClickTimer = setTimeout(function () { suppressCardClick = false; }, 60);
   }
 
-  // 长按卡片 → 显示删除按钮；点删除 → 二次确认（变红）→ 再点删除
-  function bindCardDelete() {
+  /* 首页卡片拖动排序：SortableJS ghost 占位 + dnd-kit DragOverlay 跟手浮层 + closestCenter。
+     把「跟手的卡片」与「参与排序的占位」拆成两个对象，换位不再瞬移；配色绑定 key 不乱变。 */
+  function bindCardGestures() {
     const container = $('view-home');
     if (!container) return;
-    let timer = null, pressX = 0, pressY = 0;
+    const MOVE_TOL = 6, INTENT_MS = 120, DROP_MS = 230;
+    let g = null;
+    let dropCleanup = null;
 
-    container.addEventListener('pointerdown', function (e) {
+    function clearTimers() {
+      if (!g) return;
+      if (g.intentTimer) { clearTimeout(g.intentTimer); g.intentTimer = null; }
+      if (g.longTimer) { clearTimeout(g.longTimer); g.longTimer = null; }
+    }
+    function cleanup(card, grid, fl) {
+      if (g && g.anim != null) { cancelAnimationFrame(g.anim); g.anim = null; }
+      if (fl && fl.parentNode) fl.parentNode.removeChild(fl);
+      if (card) card.classList.remove('is-ghost');
+      if (grid) {
+        grid.classList.remove('reordering');
+        grid.querySelectorAll('.cat-card').forEach(function (c) {
+          c.style.transition = ''; c.style.transform = ''; c.style.willChange = '';
+        });
+      }
+      document.body.classList.remove('card-reordering');
+    }
+    // dnd-kit arrayMove：纯数组移动，返回新数组（拖动期间绝不碰 DOM 顺序）
+    function arrayMove(arr, from, to) {
+      const a = arr.slice();
+      a.splice(to, 0, a.splice(from, 1)[0]);
+      return a;
+    }
+    // 只测量可排序卡；非排序卡(如「手动添加」)固定不动，不参与几何/换位。
+    function measure(grid) {
+      const items = [];
+      grid.querySelectorAll('.cat-card.reorderable').forEach(function (c) { items.push(c); });
+      const rects = items.map(function (c) {
+        const r = c.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height,
+                 cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+      });
+      return { items: items, rects: rects };
+    }
+    // dnd-kit rectSortingStrategy：newRects = arrayMove(rects, overIndex, activeIndex)，
+    // 每个 index 的位移 = 新槽位矩形 - 原矩形。所有卡(含被拖的虚线洞)都用纯
+    // translate3d 位移，DOM 顺序不动 —— 网格每个槽位始终恰好一张卡，不重叠、不留双洞。
+    function setTransforms() {
+      const rects = g.rects, ai = g.activeIndex, oi = g.overIndex;
+      const newRects = arrayMove(rects, oi, ai);
+      // 只更新目标，不直接写 style；由 stepTransforms 逐帧逼近，速度连续
+      for (let i = 0; i < g.items.length; i++) {
+        g.tgt[i] = [newRects[i].left - rects[i].left, newRects[i].top - rects[i].top];
+      }
+      if (g.anim == null) g.anim = requestAnimationFrame(stepTransforms);
+    }
+    function stepTransforms() {
+      if (!g || !g.cur) return;
+      // 临界阻尼弹簧：位置 cur + 速度 vel 双状态。一阶指数的速度跟误差成正比，
+      // 目标一跳就瞬间拉满 -> 起步冲击(顿挫)。二阶系统让速度从 0 平滑加速再衰减成钟形。
+      // 过阻尼参数（仿真定版）：k=0.20/d=0.55，76px 位移过冲仅 1.6px、约 18 帧落定；
+      // 速度 8.4->12.0->12.7->11.7->... 是平滑钟形，不再有起步冲击与回弹。
+      const K = 0.20, D = 0.55, VMAX = 12;
+      let busy = false;
+      for (let i = 0; i < g.items.length; i++) {
+        const c = g.cur[i], v = g.vel[i], t = g.tgt[i];
+        v[0] = (v[0] + (t[0] - c[0]) * K) * D;
+        v[1] = (v[1] + (t[1] - c[1]) * K) * D;
+        // 削掉大位移时的起步尖峰（速度上限，不改最终落点）
+        if (v[0] > VMAX) v[0] = VMAX; else if (v[0] < -VMAX) v[0] = -VMAX;
+        if (v[1] > VMAX) v[1] = VMAX; else if (v[1] < -VMAX) v[1] = -VMAX;
+        c[0] += v[0]; c[1] += v[1];
+        if (Math.abs(t[0] - c[0]) > 0.25 || Math.abs(t[1] - c[1]) > 0.25 ||
+            Math.abs(v[0]) > 0.15 || Math.abs(v[1]) > 0.15) busy = true;
+        else { c[0] = t[0]; c[1] = t[1]; v[0] = 0; v[1] = 0; }
+        g.items[i].style.transform = 'translate3d(' + c[0].toFixed(1) + 'px,' + c[1].toFixed(1) + 'px,0)';
+      }
+      g.anim = busy ? requestAnimationFrame(stepTransforms) : null;
+    }
+    // 落点 = 指针最近的「初始槽位中心」。固定快照 + 单调映射，定位恒定、无 off-by-one。
+    function updateOver(x, y) {
+      const rects = g.rects;
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < rects.length; i++) {
+        const dx = x - rects[i].cx, dy = y - rects[i].cy;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best === g.overIndex) return;
+      g.overIndex = best;
+      setTransforms();
+    }
+    function beginDrag() {
+      if (!g || g.mode !== 'pending') return;
+      if (g.longTimer) { clearTimeout(g.longTimer); g.longTimer = null; }
+      const card = g.card, grid = g.grid;
+      const m = measure(grid);
+      if (m.items.length < 2 || m.items.indexOf(card) < 0) { g = null; return; }
+      g.items = m.items; g.rects = m.rects;
+      g.activeIndex = m.items.indexOf(card);
+      g.overIndex = g.activeIndex;
+      const r0 = m.rects[g.activeIndex];
+      // 所有卡(含被拖的洞)统一挂 transform 过渡：之后每帧只改 transform 目标值，
+      // 浏览器在合成层插值，不再有 "transition:none -> 强制 reflow -> rAF" 的逐帧闪断。
+      // rAF 指数弹簧：当前位移与目标位移分开保存；目标阶跃时不重置当前值，
+      // 速度 = (目标-当前)*k 连续变化，不再有 CSS transition 每次重新起步的顿感。
+      g.cur = m.items.map(function () { return [0, 0]; });
+      g.tgt = m.items.map(function () { return [0, 0]; });
+      g.vel = m.items.map(function () { return [0, 0]; });
+      g.anim = null;
+      m.items.forEach(function (c) {
+        c.style.willChange = 'transform';
+        c.style.transition = 'none';
+        c.style.transform = 'translate3d(0px,0px,0px)';
+      });
+      const fl = card.cloneNode(true);
+      // cloneNode 会复制 card 刚被设上的内联 transition(transform .24s)，
+      // 内联优先级高于 .drag-float 的 transition:none，浮层会每帧插值 transform
+      // 导致跟手滞后(~17px)。此处显式重置为不含 transform 的过渡。
+      fl.style.transition = 'box-shadow .16s ease, opacity .16s ease';
+      fl.classList.add('drag-float', 'dragging');
+      fl.classList.remove('del-mode', 'armed', 'is-ghost');
+      fl.removeAttribute('data-action');
+      fl.setAttribute('aria-hidden', 'true');
+      fl.style.left = r0.left + 'px';
+      fl.style.top = r0.top + 'px';
+      fl.style.width = r0.width + 'px';
+      fl.style.height = r0.height + 'px';
+      fl.style.transform = 'translate3d(0,0,0) scale(1.02)';
+      document.body.appendChild(fl);
+      card.classList.add('is-ghost');
+      grid.classList.add('reordering');
+      document.body.classList.add('card-reordering');
+      g.floatNode = fl;
+      g.mode = 'drag';
+      requestAnimationFrame(function () {
+        if (g && g.floatNode === fl && g.mode === 'drag') fl.classList.add('lifted');
+      });
+    }
+    // 只在松手时提交一次：按 arrayMove 得到最终顺序，重排 DOM 一次、持久化一次。
+    // 拖动全程 DOM 顺序不变 => 中途零 reflow / 零闪屏。
+    function commitOrder() {
+      if (g.anim != null) { cancelAnimationFrame(g.anim); g.anim = null; }
+      g.cur = null; g.tgt = null; g.vel = null;
+      const from = g.activeIndex, to = g.overIndex;
+      const ordered = arrayMove(g.items, from, to);
+      const grid = g.grid;
+      g.items.forEach(function (c) {
+        c.style.transition = 'none'; c.style.transform = ''; c.style.willChange = '';
+      });
+      // 找「最后一个可排序卡之后的兄弟」当固定锚点(非可排序卡或 null)，
+      // 依次 insertBefore 插到它前面即可保序；锚点不属于 ordered，不会自插入。
+      const set = {}; g.items.forEach(function (c) { set[c.getAttribute('data-key')] = 1; });
+      const kids = [].slice.call(grid.children);
+      let ref = null;
+      for (let i = kids.length - 1; i >= 0; i--) {
+        const k = kids[i].getAttribute && kids[i].getAttribute('data-key');
+        if (k && set[k]) { ref = kids[i].nextSibling; break; }
+      }
+      ordered.forEach(function (c) { grid.insertBefore(c, ref); });
+      const keys = ordered.map(function (c) { return c.getAttribute('data-key'); });
+      const group = GROUP_BY_ID[grid.id];
+      if (group) store.order.set(group, keys);
+    }
+    function finish() {
+      if (!g) return;
+      if (g.mode !== 'drag') { clearTimers(); g = null; return; }
+      clearTimers();
+      const card = g.card, grid = g.grid, fl = g.floatNode;
+      const flRect = fl ? fl.getBoundingClientRect() : null;
+      commitOrder();                                 // 一次性重排 DOM
+      const dest = card.getBoundingClientRect();     // 被拖卡提交后的真实落点
+      swallowNextClick();
+      if (fl && flRect) {
+        // 落位动画：浮层从当前手指位置平滑飞到它最终槽位，全程 transform(GPU)，
+        // 不再动 left/top；到位后移除浮层、露出真实卡片。
+        const dx = dest.left - flRect.left, dy = dest.top - flRect.top;
+        // 缓入缓出：原曲线起步过猛，与让位弹簧的钟形速度衔接不上
+        fl.style.transition = 'transform ' + DROP_MS + 'ms cubic-bezier(.4,0,.2,1),' +
+                              'box-shadow ' + DROP_MS + 'ms ease, opacity ' + DROP_MS + 'ms ease';
+        fl.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0) scale(0.943)';
+        fl.style.boxShadow = '0 2px 10px rgba(0,0,0,0.2)';
+        fl.style.opacity = '0.98';
+      }
+      dropCleanup = function () { cleanup(card, grid, fl); dropCleanup = null; };
+      setTimeout(function () { if (dropCleanup) dropCleanup(); }, DROP_MS + 20);
+      g = null;
+    }
+    function down(e) {
       const card = e.target.closest('.cat-card');
       if (!card || !isReorderableCard(card)) return;
-      if (e.target.closest('.cc-handle')) return;   // 手柄是拖拽，不是删除
-      pressX = e.clientX; pressY = e.clientY;
-      timer = setTimeout(function () {
-        timer = null;
-        hideAllDelete();
-        card.classList.add('del-mode');
-      }, 550);
-    });
-    container.addEventListener('pointermove', function (e) {
-      if (!timer) return;
-      if (Math.abs(e.clientX - pressX) > 10 || Math.abs(e.clientY - pressY) > 10) {
-        clearTimeout(timer); timer = null;
+      if (e.target.closest('.cc-del')) return;
+      const grid = card.closest('.cat-grid');
+      if (!grid || !GROUP_BY_ID[grid.id]) return;
+      if (dropCleanup) dropCleanup();
+      if (g) { clearTimers(); g = null; }
+      try { card.setPointerCapture(e.pointerId); } catch (err) {}
+      const isMouse = e.pointerType === 'mouse';
+      g = { card: card, grid: grid, x: e.clientX, y: e.clientY,
+            pointerId: e.pointerId, isMouse: isMouse, mode: 'pending',
+            items: null, rects: null, activeIndex: -1, overIndex: -1,
+            floatNode: null, intentReady: isMouse, moved: false,
+            cur: null, tgt: null, vel: null, anim: null,
+            intentTimer: null, longTimer: null };
+      if (!isMouse) {
+        g.intentTimer = setTimeout(function () {
+          if (g && g.mode === 'pending') g.intentReady = true;
+        }, INTENT_MS);
       }
+      const captured = g;
+      g.longTimer = setTimeout(function () {
+        if (g === captured && g.mode === 'pending' && !g.moved) {
+          showCardDel(card);
+          delJustShown = Date.now();
+          clearTimers();
+          g = null;
+        }
+      }, 550);
+    }
+    function move(e) {
+      if (!g) return;
+      if (g.pointerId != null && e.pointerId !== g.pointerId) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y;
+      const dist = Math.max(Math.abs(dx), Math.abs(dy));
+      if (g.mode === 'pending') {
+        if (dist > MOVE_TOL) {
+          g.moved = true;
+          if (g.longTimer) { clearTimeout(g.longTimer); g.longTimer = null; }
+          if (g.intentReady) beginDrag();
+          else if (dist > 12) { clearTimers(); g = null; return; }
+          else return;
+        } else return;
+      }
+      if (g.mode !== 'drag') return;
+      if (e.cancelable) e.preventDefault();
+      // 跟手浮层：只改 transform: translate3d（合成层/GPU），不动 left/top => 不触发
+      // 逐帧 layout；锚点恒定是初始槽位，定位不受任何 DOM 变化影响。
+      if (g.floatNode) {
+        g.floatNode.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0) scale(1.06) rotate(-0.6deg)';
+      }
+      if (dist > 8) updateOver(e.clientX, e.clientY);
+    }
+    function up(e) {
+      if (!g) return;
+      if (g.pointerId != null && e.pointerId != null && e.pointerId !== g.pointerId) return;
+      finish();
+    }
+    container.addEventListener('pointerdown', down);
+    container.addEventListener('pointermove', move);
+    container.addEventListener('pointerup', up);
+    container.addEventListener('pointercancel', up);
+    window.addEventListener('blur', function () {
+      if (dropCleanup) dropCleanup();
+      if (g) { cleanup(g.card, g.grid, g.floatNode); clearTimers(); g = null; }
     });
-    container.addEventListener('pointerup', function () { if (timer) { clearTimeout(timer); timer = null; } });
-    container.addEventListener('pointercancel', function () { if (timer) { clearTimeout(timer); timer = null; } });
+    document.addEventListener('touchmove', function (e) {
+      if (g && g.mode === 'drag' && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    container.addEventListener('contextmenu', function (e) {
+      if (e.target.closest('.cat-card')) e.preventDefault();
+    });
+    document.addEventListener('pointerdown', function (e) {
+      if (e.target.closest && e.target.closest('.cc-del')) return;
+      if (Date.now() - delJustShown < 400) return;
+      if (document.querySelector('.cat-card.del-mode, .cat-card.armed')) hideAllDelete();
+    }, true);
   }
-
   function hideAllDelete() {
+    if (cardDelTimer) { clearTimeout(cardDelTimer); cardDelTimer = null; }
     document.querySelectorAll('.cat-card.del-mode, .cat-card.armed').forEach(function (c) {
       c.classList.remove('del-mode', 'armed');
     });
@@ -958,8 +1218,17 @@
 
     // 主容器（视图内交互）
     $('view-container').addEventListener('click', function (e) {
-      // 首页卡片：拖拽手柄不触发点击；删除徽章走二次确认删除
-      if (e.target.closest('.cc-handle')) return;
+      // 拖拽结束后浏览器补发的 click 吞掉，避免误进入分类
+      if (suppressCardClick && e.target.closest('.cat-card')) {
+        suppressCardClick = false;
+        e.stopPropagation();
+        return;
+      }
+      // 长按刚出叉：紧随的 click 只吞掉，不触发"点别处收起"
+      if (Date.now() - delJustShown < 400 && e.target.closest('.cat-card') && !e.target.closest('.cc-del')) {
+        e.stopPropagation();
+        return;
+      }
       const delEl = e.target.closest('.cc-del');
       if (delEl) {
         const card = delEl.closest('.cat-card');
@@ -968,6 +1237,7 @@
         } else {
           hideAllDelete();
           card.classList.add('del-mode', 'armed');
+          armDelAutoHide();
         }
         return;
       }
@@ -1077,20 +1347,29 @@
       updateLangBtn();
     });
 
-    // 迷你播放器条
+    // 底部一体化面板：正在播放行
     $('player-bar').addEventListener('click', function (e) {
-      if (e.target.closest('#pb-toggle')) {
-        player.toggle();
-      } else {
-        $('player-sheet').classList.add('open');
+      if (e.target.closest('#pb-toggle')) { player.toggle(); return; }
+      if (e.target.closest('#pb-fav')) {
+        const st = player.state.current;
+        if (st) { store.favorites.toggle(st); updatePlayerUI(); }
+        return;
       }
+      if (e.target.closest('#pb-list')) { if (!player.state.current) return; openQueue(); return; }
+      openSheet();
     });
 
-    // 播放器卡片：点遮罩关闭 + 左滑收藏 / 右滑退出
+    // 播放器卡片：点遮罩关闭 / 关闭按钮
     $('player-sheet').addEventListener('click', function (e) {
-      if (!e.target.closest('.ps-card')) {
-        closeSheet();
-      }
+      if (!e.target.closest('.ps-card')) { closeSheet(); }
+    });
+    $('ps-close').addEventListener('click', closeSheet);
+    // 队列：点遮罩 / 关闭按钮关闭；点条目切换电台
+    $('qs-close').addEventListener('click', closeQueue);
+    $('queue-sheet').addEventListener('click', function (e) {
+      if (!e.target.closest('.qs-card')) { closeQueue(); }
+      const item = e.target.closest('.qs-item');
+      if (item) { const st = stationOf(item.getAttribute('data-uuid')); if (st) { playStation(st); renderQueue(); } }
     });
     bindSheetSwipe();
 
@@ -1127,72 +1406,134 @@
     $('btn-lang').textContent = i18n.lang() === 'zh' ? 'EN' : '中';
   }
 
+  function syncBodyLock() {
+    const any = $('player-sheet').classList.contains('open') ||
+                $('queue-sheet').classList.contains('open');
+    document.body.classList.toggle('sheet-open', any);
+  }
+  function openSheet() {
+    $('player-sheet').classList.add('open');
+    $('player-sheet').setAttribute('aria-hidden', 'false');
+    syncBodyLock();
+  }
   function closeSheet() {
     $('player-sheet').classList.remove('open');
+    $('player-sheet').setAttribute('aria-hidden', 'true');
+    syncBodyLock();
+  }
+  function openQueue() {
+    renderQueue();
+    $('queue-sheet').classList.add('open');
+    $('queue-sheet').setAttribute('aria-hidden', 'false');
+    syncBodyLock();
+  }
+  function closeQueue() {
+    $('queue-sheet').classList.remove('open');
+    $('queue-sheet').setAttribute('aria-hidden', 'true');
+    syncBodyLock();
+  }
+  function renderQueue() {
+    const listEl = $('qs-list');
+    if (!listEl) return;
+    const cur = player.state.current;
+    const items = filterBlacklisted(store.history.list().map(function (h) { return h.station; }));
+    if (!items.length) {
+      listEl.innerHTML = emptyHtml(i18n.t('queue.empty'), i18n.t('queue.emptySub'));
+      return;
+    }
+    items.forEach(function (st) { stationsCache[st.stationuuid] = st; });
+    listEl.innerHTML = items.map(function (st) {
+      const on = cur && cur.stationuuid === st.stationuuid;
+      return '<button class="qs-item' + (on ? ' playing' : '') + '" data-uuid="' + esc(st.stationuuid) + '">' +
+        '<span class="qs-cover">' + coverHtml(st) + '</span>' +
+        '<span class="qs-meta"><span class="qs-name">' + esc(st.name) + '</span>' +
+        '<span class="qs-info">' + esc(stationInfo(st)) + '</span></span>' +
+        (on ? '<span class="qs-eq"><i></i><i></i><i></i></span>' : '') +
+      '</button>';
+    }).join('');
   }
 
-  // 播放器卡片手势：左滑收藏+退出 / 右滑拉黑+退出 / 上滑退出 / 下滑下一首
+  // 播放器卡片手势（0.0.18）：pointer + rAF + 方向锁，防抖、锁背景滚动
+  // 左滑收藏+退出 / 右滑拉黑+退出 / 上滑退出 / 下滑下一首并退出 / 双击退出
   function bindSheetSwipe() {
     const card = $('ps-card');
+    const sheet = $('player-sheet');
     if (!card) return;
-    let sx = 0, sy = 0, dx = 0, dy = 0, tracking = false;
+    let sx = 0, sy = 0, dx = 0, dy = 0;
+    let axis = null, tracking = false, pid = null, raf = 0, lastTap = 0;
 
-    card.addEventListener('touchstart', function (e) {
-      if (e.touches.length !== 1) return;
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-      dx = dy = 0; tracking = true;
-    }, { passive: true });
-
-    card.addEventListener('touchmove', function (e) {
-      if (!tracking) return;
-      dx = e.touches[0].clientX - sx;
-      dy = e.touches[0].clientY - sy;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) > 8) {
-        card.classList.add('dragging');
-        // 阻尼跟手位移（横向+纵向）+ 轻微旋转
-        const limX = Math.max(-180, Math.min(180, dx * 0.55));
-        const limY = Math.max(-120, Math.min(120, dy * 0.55));
-        card.style.setProperty('--sw-x', limX.toFixed(1) + 'px');
-        card.style.setProperty('--sw-y', limY.toFixed(1) + 'px');
-        card.style.setProperty('--sw-r', (dx * 0.02).toFixed(2) + 'deg');
-      }
-    }, { passive: true });
-
-    card.addEventListener('touchend', function () {
-      if (!tracking) return;
-      tracking = false;
+    function isControl(t) { return t && t.closest && t.closest('button, input, .ps-volume, .ps-close'); }
+    function apply() {
+      raf = 0;
+      let mx = 0, my = 0, rot = 0;
+      if (axis === 'x') { mx = Math.max(-200, Math.min(200, dx * 0.7)); rot = mx * 0.035; }
+      else if (axis === 'y') { my = Math.max(-160, Math.min(160, dy * 0.7)); }
+      card.style.setProperty('--sw-x', mx.toFixed(1) + 'px');
+      card.style.setProperty('--sw-y', my.toFixed(1) + 'px');
+      card.style.setProperty('--sw-r', rot.toFixed(2) + 'deg');
+    }
+    function clear() {
       card.classList.remove('dragging');
       card.style.removeProperty('--sw-x');
       card.style.removeProperty('--sw-y');
       card.style.removeProperty('--sw-r');
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+    function down(e) {
+      if (isControl(e.target)) return;
+      tracking = true; pid = e.pointerId; axis = null; dx = dy = 0;
+      sx = e.clientX; sy = e.clientY;
+      card.classList.add('dragging');
+      try { card.setPointerCapture(pid); } catch (err) {}
+    }
+    function move(e) {
+      if (!tracking || e.pointerId !== pid) return;
+      dx = e.clientX - sx; dy = e.clientY - sy;
+      if (!axis) {
+        const ax = Math.abs(dx), ay = Math.abs(dy);
+        if (Math.max(ax, ay) < 10) return;
+        axis = ax > ay ? 'x' : 'y';
+      }
+      if (e.cancelable) e.preventDefault();   // 锁背景滚动
+      if (!raf) raf = requestAnimationFrame(apply);
+    }
+    function up(e) {
+      if (!tracking) return;
+      tracking = false; clear();
       const ax = Math.abs(dx), ay = Math.abs(dy);
       const st = player.state.current;
-
-      if (ax > 70 && ax > ay * 1.4) {
+      if (ax < 10 && ay < 10) {              // 短按：双击退出
+        const now = Date.now();
+        if (now - lastTap < 300) { lastTap = 0; closeSheet(); return; }
+        lastTap = now; dx = dy = 0; axis = null; return;
+      }
+      if (axis === 'x' && ax > 70) {
         if (dx < 0) {
-          // 左滑：收藏 + 退出
           if (st && !store.favorites.has(st.stationuuid)) {
             store.favorites.toggle(st);
             const fav = $('ps-fav');
             if (fav) { fav.classList.remove('fav-pop'); void fav.offsetWidth; fav.classList.add('fav-pop'); }
           }
-          closeSheet();
-          refreshAfterSheetGesture();
+          closeSheet(); refreshAfterSheetGesture();
         } else {
-          // 右滑：拉黑 + 退出
           if (st) store.blacklist.add(st);
-          closeSheet();
-          refreshAfterSheetGesture();
+          closeSheet(); refreshAfterSheetGesture();
         }
-      } else if (ay > 70 && ay > ax * 1.4) {
-        if (dy < 0) {
-          closeSheet();   // 上滑：退出
-        } else {
-          playNext();     // 下滑：下一首（不退出）
-        }
+      } else if (axis === 'y' && ay > 70) {
+        if (dy < 0) { closeSheet(); }                 // 上滑：退出
+        else { playNext(); closeSheet(); }            // 下滑：下一首并退出
       }
-      dx = dy = 0;
-    });
+      dx = dy = 0; axis = null;
+    }
+    card.addEventListener('pointerdown', down);
+    card.addEventListener('pointermove', move, { passive: false });
+    card.addEventListener('pointerup', up);
+    card.addEventListener('pointercancel', up);
+    card.addEventListener('dblclick', function (e) { if (!isControl(e.target)) closeSheet(); });
+    // 兜底：卡片上的 touchmove 直接拦下，彻底挡住背景列表滚动
+    sheet.addEventListener('touchmove', function (e) {
+      if (e.target.closest && e.target.closest('#ps-card') && e.cancelable) e.preventDefault();
+    }, { passive: false });
   }
 
   // 播放卡片手势后：同步心形/黑名单状态，黑名单电台从当前列表移除
@@ -1210,7 +1551,7 @@
 
   // 键盘弹出（visualViewport 显著变矮）时隐藏 Dock，避免被顶起
   function bindKeyboardDock() {
-    const dock = $('tab-bar');
+    const dock = $('bottom-dock') || $('tab-bar');
     if (!dock) return;
     const vv = window.visualViewport;
     if (!vv) return;
@@ -1325,6 +1666,7 @@
       renderCategory();
     }
     updatePlayerUI();
+    renderQueue();
     updateLangBtn();
     updateThemeIcon();
   }
@@ -1342,8 +1684,7 @@
     player.setVolume(0.8);
 
     bindEvents();
-    bindReorder();
-    bindCardDelete();
+    bindCardGestures();
     bindStationSwipe();
 
     // API 初始化（探测 /rb 中转，失败回退直连镜像竞速）；完成后再拉真实数据
@@ -1359,8 +1700,9 @@
     });
 
     // 播放器状态联动
-    player.onChange(updatePlayerUI);
+    player.onChange(function (s) { updatePlayerUI(); renderQueue(); });
     updatePlayerUI();
+    renderQueue();
   }
 
   if (document.readyState === 'loading') {

@@ -1,0 +1,29 @@
+name: fnradio CI gate
+
+# 注意：本实例 Gitea 28 当前 runner 数 = 0，此 workflow 不会自动触发。
+# 门禁以 scripts/ci_gate.py 为准，任何提交前在本地/CI 手动执行同一命令。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: hygiene + syntax + consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit (脱敏/元信息/脚本语法/打包树)
+        run: python3 scripts/audit_repo.py --root .
+      - name: CI gate (前端语法/一致性; go 需内网 gosvg 故显式跳过)
+        run: python3 scripts/ci_gate.py --root . --skip-go --skip-fpk

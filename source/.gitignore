@@ -1,1 +1,4 @@
 *_TODO.md
+gosvg/
+__pycache__/
+*.pyc

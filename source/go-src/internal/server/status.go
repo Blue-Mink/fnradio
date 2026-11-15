@@ -36,7 +36,7 @@ func (s *Server) handleConn(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(s.rl.ConnStatuses(body.URLs))
 }
 
-// handleCats 返回首页分组分类（/gr-cats）：流派/年龄/国家/语言。
+// handleCats 返回首页分组分类（/gr-cats）：多组流派 + 年代/国家/语言。
 func (s *Server) handleCats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
