@@ -128,8 +128,8 @@
     const tagChip = tag && !opts.noTag
       ? '<span class="tag-chip">' + esc(tag) + '</span>' : '';
     const playIcon = playing
-      ? '<svg width="16" height="16"><use href="#i-pause"/></svg>'
-      : '<svg width="16" height="16"><use href="#i-play"/></svg>';
+      ? '<svg width="28" height="28"><use href="#i-pause"/></svg>'
+      : '<svg width="28" height="28"><use href="#i-play"/></svg>';
     const inner =
       '<div class="station' + (playing ? ' playing' : '') + '" data-uuid="' + esc(uuid) + '">' +
         '<div class="cover">' + coverHtml(station) + '</div>' +
@@ -226,11 +226,13 @@
       const uuid = el.getAttribute('data-uuid');
       const on = uuid === cur;
       el.classList.toggle('playing', on);
-      const btn = el.querySelector('.play');
+      // 只刷新主播放键；收藏/黑名单里的 .play.ghost 是次要动作，不能改成播放图标或缩小。
+      const btn = el.querySelector('.play:not(.ghost)');
       if (btn) {
-        btn.innerHTML = on
-          ? '<svg width="16" height="16"><use href="#i-pause"/></svg>'
-          : '<svg width="16" height="16"><use href="#i-play"/></svg>';
+        const svg = btn.querySelector('svg');
+        const use = svg && svg.querySelector('use');
+        if (svg) { svg.setAttribute('width', '28'); svg.setAttribute('height', '28'); }
+        if (use) use.setAttribute('href', on ? '#i-pause' : '#i-play');
       }
     });
   }
@@ -287,22 +289,32 @@
   function refreshAllCatCardFav() {
     document.querySelectorAll('.cat-card').forEach(refreshCatCardFav);
   }
+  // 收藏页：标签卡片与首页同款彩色小卡片（同尺寸 / 同渐变规则）
   function favCatCardHtml(it) {
-    return '<div class="station catfav-row" data-catid="' + esc(it.id) + '">' +
-      '<div class="catfav-mark"><svg width="18" height="18"><use href="#i-heart"/></svg></div>' +
-      '<div class="meta"><div class="name">' + esc(it.name || it.title || it.key) + '</div>' +
-      '<div class="info">' + esc(it.title || '') + '</div></div>' +
-      '<button class="play" data-action="catfav-open" data-catid="' + esc(it.id) + '" aria-label="打开"><svg width="16" height="16"><use href="#i-play"/></svg></button>' +
-      '<button class="play ghost" data-action="catfav-remove" data-catid="' + esc(it.id) + '" aria-label="取消收藏" style="color:var(--red)"><svg width="16" height="16"><use href="#i-heart-fill"/></svg></button>' +
-    '</div>';
+    const name = it.name || it.title || it.key || '';
+    const sub = it.title && it.title !== name ? it.title : i18n.t('prefs.catfav');
+    const heart = '<span class="cc-heart" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart-fill"/></svg></span>';
+    const close = '<span class="cc-remove" data-action="catfav-remove" data-catid="' + esc(it.id) + '" aria-label="' + esc(i18n.t('catfav.remove')) + '"><svg width="11" height="11"><use href="#i-x"/></svg></span>';
+    return '<button class="cat-card fav-card is-catfav" data-hue="' + favHue(it.id) + '" data-action="catfav-open" data-catid="' + esc(it.id) + '" data-title="' + esc(name) + '">' +
+      '<span class="cc-text"><span class="cc-name">' + esc(name) + '</span><span class="cc-count">' + esc(sub) + '</span></span>' +
+      '<span class="cc-icon-wrap">' + heart + '<span class="cc-icon"><svg width="18" height="18"><use href="#i-music"/></svg></span></span>' +
+      close +
+    '</button>';
   }
   function blackCatCardHtml(it) {
-    return '<div class="station catfav-row" data-catid="' + esc(it.id) + '">' +
-      '<div class="catfav-mark ban"><svg width="18" height="18"><use href="#i-ban"/></svg></div>' +
-      '<div class="meta"><div class="name">' + esc(it.name || it.title || it.key) + '</div></div>' +
-      '<button class="play ghost" data-action="catblack-restore" data-catid="' + esc(it.id) + '" aria-label="移出黑名单"><svg width="16" height="16"><use href="#i-ban"/></svg></button>' +
-    '</div>';
+    const name = it.name || it.title || it.key || '';
+    return '<button class="cat-card fav-card fav-card-ban" data-hue="6" data-action="catblack-restore" data-catid="' + esc(it.id) + '" data-title="' + esc(name) + '">' +
+      '<span class="cc-text"><span class="cc-name">' + esc(name) + '</span><span class="cc-count">' + esc(i18n.t('catblack.restore')) + '</span></span>' +
+      '<span class="cc-icon-wrap"><span class="cc-icon"><svg width="18" height="18"><use href="#i-ban"/></svg></span></span>' +
+    '</button>';
   }
+  // 收藏页小卡片按 id 稳定取色，和首页 data-hue 渐变一致
+  function favHue(id) {
+    let n = 0; const s = String(id || '');
+    for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) >>> 0;
+    return n % 6;
+  }
+
   function openCatCardItem(it) {
     if (!it) return;
     const a = it.action, type = it.type;
@@ -411,7 +423,7 @@
     const hue = ((Number(opts.hue) % 6) + 6) % 6 || 0;
     const favId = 'cat:' + (opts.group || '') + ':' + (opts.key || '');
     const isFav = store.catFav.has(favId);
-    const heart = '<span class="cc-heart" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span>';
+    const heart = '<span class="cc-heart" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart-fill"/></svg></span>';
     const black = '<span class="cc-black" data-role="catblack" aria-label="' + esc(i18n.t('catfav.banned')) + '"><svg width="11" height="11"><use href="#i-ban"/></svg></span>';
     return '<button class="cat-card' + (reorderable ? ' reorderable' : '') + (isFav ? ' is-catfav' : '') + '" data-hue="' + hue + '" data-action="' + esc(opts.action) + '"' +
       ' data-type="' + esc(opts.type || '') + '"' +
@@ -880,8 +892,6 @@
   function renderCategory() {
     const list = $('category-list');
     if (!list || !currentCategory) return;
-    const cntEl = $('cat-count');
-    if (cntEl) cntEl.textContent = currentCategory.title;
     list.innerHTML = skeletonHtml(5);
 
     let req;
@@ -989,8 +999,8 @@
           '<div class="cover">' + coverHtml(s) + '</div>' +
           '<div class="meta"><div class="name">' + esc(s.name) + connDotHtml() + '</div>' +
           '<div class="info">' + esc(stationInfo(s)) + '</div></div>' +
-          '<button class="play" data-action="play" aria-label="播放"><svg width="16" height="16"><use href="#i-play"/></svg></button>' +
-          '<button class="play ghost" data-action="unfav" aria-label="取消收藏" style="color:var(--red)"><svg width="16" height="16"><use href="#i-heart-fill"/></svg></button>' +
+          '<button class="play" data-action="play" aria-label="播放"><svg width="28" height="28"><use href="#i-play"/></svg></button>' +
+          '<button class="play ghost" data-action="unfav" aria-label="取消收藏" style="color:var(--red)"><svg width="24" height="24"><use href="#i-heart-fill"/></svg></button>' +
         '</div>';
       }).join('');
     }
@@ -1371,7 +1381,7 @@
         return;
       }
       // 首页标签卡：双击收藏 / 单击延后执行原导航（覆盖 random/hot/cat/manual-*）
-      const catTapCard = e.target.closest('.cat-card');
+      const catTapCard = e.target.closest('.cat-card:not(.fav-card)');
       if (catTapCard && !e.target.closest('.cc-del, .cc-black')) {
         const tapId = catCardId(catTapCard);
         const nowTap = Date.now();

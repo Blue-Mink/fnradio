@@ -89,7 +89,6 @@
       <!-- Category：分类详情（点首页分类卡进入，带返回键，停留本页） -->
       <section class="view" id="view-category" data-view="category">
         <div class="group">
-          <div class="group-title" id="cat-count">分类</div>
           <div class="group-body" id="category-list"></div>
         </div>
       </section>
@@ -108,23 +107,23 @@
         </div>
       </section>
 
-      <!-- Favorites（收藏：电台 + 标签卡片 + 黑名单） -->
+      <!-- Favorites（收藏：电台 / 标签 / 黑名单电台 / 黑名单标签） -->
       <section class="view" id="view-favorites" data-view="favorites">
         <div class="group">
           <div class="group-title" data-i18n="prefs.favorites">收藏电台</div>
           <div class="group-body" id="favorites-list"></div>
         </div>
         <div class="group">
-          <div class="group-title" data-i18n="prefs.catfav">收藏标签卡片</div>
-          <div class="group-body" id="catfav-list"></div>
-        </div>
-        <div class="group">
-          <div class="group-title" data-i18n="prefs.catblack">标签卡片黑名单</div>
-          <div class="group-body" id="catblack-list"></div>
+          <div class="group-title" data-i18n="prefs.catfav">收藏标签</div>
+          <div class="cat-grid fav-grid" id="catfav-list"></div>
         </div>
         <div class="group">
           <div class="group-title" data-i18n="prefs.blacklist">黑名单电台</div>
           <div class="group-body" id="blacklist-list"></div>
+        </div>
+        <div class="group">
+          <div class="group-title" data-i18n="prefs.catblack">黑名单标签</div>
+          <div class="cat-grid fav-grid" id="catblack-list"></div>
         </div>
       </section>
 

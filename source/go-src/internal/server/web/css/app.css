@@ -340,23 +340,23 @@ img { display: block; }
 }
 
 .station .play {
-  width: 32px; height: 32px; flex: 0 0 auto;
+  width: 44px; height: 44px; flex: 0 0 auto;   /* 与底部播放小卡片按钮等尺寸 */
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 50%;
-  color: #fff;
-  background: var(--blue);          /* Apple Music 风：实心蓝圆 */
-  box-shadow: 0 1px 4px rgba(0, 122, 255, 0.35);
-  transition: transform 0.15s var(--ease-spring), background 0.2s;
+  color: var(--label);
+  background: transparent;          /* 与底部播放小卡片一致：透明底图标 */
+  box-shadow: none;
+  transition: transform 0.15s var(--ease-spring), color 0.2s;
 }
 .station .play:active { transform: scale(0.88); }
-.station.playing .play { background: var(--blue); color: #fff; }
+.station.playing .play { background: transparent; color: var(--label); }
 
-/* 正在播放的电台：封面加脉冲高亮 */
+/* 正在播放的电台：封面加中性色高亮（不再用蓝色） */
 .station.playing .cover::after {
   content: "";
   position: absolute; inset: 0;
   border-radius: 10px;
-  box-shadow: inset 0 0 0 2px var(--blue);
+  box-shadow: inset 0 0 0 2px var(--label-3);
 }
 
 /* ============================================================
@@ -1057,24 +1057,31 @@ body.sheet-open { overflow: hidden !important; touch-action: none; }
 .qs-eq { color: var(--blue); flex: 0 0 auto; }
 .qs-list .empty { padding: 30px 0; }
 
-/* 首页标签卡收藏：图标外圈红色空心爱心（不遮挡图标），仅已收藏显示 */
+/* 对比版：图标下层实心浅红爱心（不遮挡图标），仅已收藏显示 */
 .cc-icon-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .cat-card .cc-heart {
   position: absolute;
-  inset: -13px;
+  inset: 1px;
+  width: calc(100% - 2px); height: calc(100% - 2px);
   display: none;
   align-items: center;
   justify-content: center;
+  z-index: 0;
   pointer-events: none;
 }
 .cat-card .cc-heart svg {
   width: 100%; height: 100%;
-  fill: none;
-  stroke: var(--red);
-  stroke-width: 1.6;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,.25));
+  fill: #ff9e97;
+  color: #ff9e97;              /* symbol 内 path 是 fill="currentColor"，必须靠 color 着色 */
+  stroke: none;
+  opacity: 1;
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.18));
 }
+.cat-card .cc-heart svg path { fill: #ff9e97 !important; }
 .cat-card.is-catfav .cc-heart { display: inline-flex; }
+.cat-card.is-catfav .cc-icon { position: relative; z-index: 1; background: rgba(255,255,255,.14); }
+.cat-card.is-catfav .cc-icon svg { visibility: hidden; }
+.cat-card.is-catfav .cc-icon-wrap > .cc-heart { z-index: 2; width: 22px; height: 22px; inset: 4px; }
 .cat-card.del-mode .cc-heart { opacity: .25; }
 
 /* 长按后右上角出现的「拉黑标签卡」按钮（与左上角删除叉分开） */
@@ -1122,3 +1129,38 @@ body.sheet-open { overflow: hidden !important; touch-action: none; }
   transition: opacity .18s ease, transform .18s ease;
 }
 .cat-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+
+/* 0.0.22：收藏页标签卡片与首页同款彩色小卡片（同尺寸、同圆角、同渐变） */
+.fav-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 0 2px;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.fav-grid .empty { grid-column: 1 / -1; }
+.fav-card {
+  min-height: 64px;
+  padding: 14px;
+  cursor: pointer;
+}
+.fav-card .cc-remove {
+  position: absolute;
+  top: 6px; right: 6px;
+  width: 24px; height: 24px;
+  border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.42);
+  color: #fff;
+  z-index: 6;
+}
+.fav-card .cc-remove:active { transform: scale(.88); }
+/* 收藏页右上角也有心形：让取消按钮和心形不打架 */
+.fav-card > .cc-heart { display: none !important; }
+.fav-card .cc-icon-wrap > .cc-heart { display: none; }
+.fav-card.is-catfav .cc-icon-wrap > .cc-heart { display: inline-flex; }
+.fav-card-ban { background: linear-gradient(135deg, #8e8e93, #636366) !important; }
+.fav-card-ban .cc-icon { background: rgba(255,255,255,.20); }
