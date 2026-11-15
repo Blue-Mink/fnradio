@@ -10,6 +10,8 @@
   const KEY_ORDER = 'gr.order.v1';
   const KEY_BLACK = 'gr.blacklist.v1';
   const KEY_HIDDEN = 'gr.hidden.v1';
+  const KEY_CATFAV = 'gr.catfav.v1';
+  const KEY_CATBLACK = 'gr.catblack.v1';
 
   function read(key, fallback) {
     try {
@@ -190,5 +192,29 @@
     },
   };
 
-  global.store = { favorites: favorites, history: history, manual: manual, order: order, blacklist: blacklist, hiddenCats: hiddenCats, theme: theme, lang: lang, applyTheme: applyTheme };
+  /* ---------- 首页标签卡片：收藏 / 黑名单（与电台收藏分开） ---------- */
+  function catList(key) { const l = read(key, []); return Array.isArray(l) ? l : []; }
+  const catFav = {
+    list() { return catList(KEY_CATFAV); },
+    has(id) { return this.list().some(function (x) { return x.id === id; }); },
+    toggle(item) {
+      const l = this.list();
+      const i = l.findIndex(function (x) { return x.id === item.id; });
+      if (i >= 0) l.splice(i, 1); else l.push(item);
+      write(KEY_CATFAV, l);
+      return i < 0;   // true = 已收藏
+    },
+    remove(id) { write(KEY_CATFAV, this.list().filter(function (x) { return x.id !== id; })); },
+  };
+  const catBlack = {
+    list() { return catList(KEY_CATBLACK); },
+    has(id) { return this.list().some(function (x) { return x.id === id; }); },
+    add(item) {
+      const l = this.list();
+      if (!l.some(function (x) { return x.id === item.id; })) { l.push(item); write(KEY_CATBLACK, l); }
+    },
+    remove(id) { write(KEY_CATBLACK, this.list().filter(function (x) { return x.id !== id; })); },
+  };
+
+  global.store = { favorites: favorites, catFav: catFav, catBlack: catBlack, history: history, manual: manual, order: order, blacklist: blacklist, hiddenCats: hiddenCats, theme: theme, lang: lang, applyTheme: applyTheme };
 })(window);

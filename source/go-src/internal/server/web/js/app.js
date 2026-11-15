@@ -235,6 +235,107 @@
     });
   }
 
+
+  /* ---------- 首页标签卡片：收藏 / 拉黑 / 打开 ---------- */
+  // 双击收藏窗口：单击延后 320ms 执行导航，第二次点击取消并收藏
+  let lastCatTap = { id: '', at: 0, timer: null };
+  function runCatCardAction(el) {
+    const action = el.getAttribute('data-action');
+    if (action === 'random') { playRandom(); return; }
+    if (action === 'hot') { openCategory('hot', 'hot', i18n.t('home.hot')); return; }
+    if (action === 'manual-add') { switchView('settings'); return; }
+    if (action === 'manual-play') {
+      const uuid = el.getAttribute('data-uuid');
+      const st = manualStationList().find(function (s) { return s.stationuuid === uuid; });
+      if (st) playStation(st);
+      return;
+    }
+    if (action === 'cat') {
+      const type = el.getAttribute('data-type') || 'genre';
+      const title = el.getAttribute('data-title') || '';
+      if (type === 'country') openCategory('country', el.getAttribute('data-code') || '', title);
+      else if (type === 'language') openCategory('language', el.getAttribute('data-lang') || '', title);
+      else if (type === 'decade') openCategory('decade', el.getAttribute('data-tag') || '', title);
+      else openCategory('genre', el.getAttribute('data-tag') || '', title);
+      return;
+    }
+  }
+  function catCardId(card) {
+    return 'cat:' + (card.getAttribute('data-catgroup') || '') + ':' + (card.getAttribute('data-key') || '');
+  }
+  function catCardItem(card) {
+    const a = card.getAttribute('data-action') || '';
+    const type = card.getAttribute('data-type') || '';
+    return {
+      id: catCardId(card),
+      group: card.getAttribute('data-catgroup') || '',
+      key: card.getAttribute('data-key') || '',
+      action: a,
+      type: type,
+      tag: card.getAttribute('data-tag') || '',
+      code: card.getAttribute('data-code') || '',
+      lang: card.getAttribute('data-lang') || '',
+      title: card.getAttribute('data-title') || '',
+      uuid: card.getAttribute('data-uuid') || '',
+      name: (card.querySelector('.cc-name') ? card.querySelector('.cc-name').textContent : ''),
+    };
+  }
+  function refreshCatCardFav(card) {
+    if (!card) return;
+    card.classList.toggle('is-catfav', store.catFav.has(catCardId(card)));
+  }
+  function refreshAllCatCardFav() {
+    document.querySelectorAll('.cat-card').forEach(refreshCatCardFav);
+  }
+  function favCatCardHtml(it) {
+    return '<div class="station catfav-row" data-catid="' + esc(it.id) + '">' +
+      '<div class="catfav-mark"><svg width="18" height="18"><use href="#i-heart"/></svg></div>' +
+      '<div class="meta"><div class="name">' + esc(it.name || it.title || it.key) + '</div>' +
+      '<div class="info">' + esc(it.title || '') + '</div></div>' +
+      '<button class="play" data-action="catfav-open" data-catid="' + esc(it.id) + '" aria-label="打开"><svg width="16" height="16"><use href="#i-play"/></svg></button>' +
+      '<button class="play ghost" data-action="catfav-remove" data-catid="' + esc(it.id) + '" aria-label="取消收藏" style="color:var(--red)"><svg width="16" height="16"><use href="#i-heart-fill"/></svg></button>' +
+    '</div>';
+  }
+  function blackCatCardHtml(it) {
+    return '<div class="station catfav-row" data-catid="' + esc(it.id) + '">' +
+      '<div class="catfav-mark ban"><svg width="18" height="18"><use href="#i-ban"/></svg></div>' +
+      '<div class="meta"><div class="name">' + esc(it.name || it.title || it.key) + '</div></div>' +
+      '<button class="play ghost" data-action="catblack-restore" data-catid="' + esc(it.id) + '" aria-label="移出黑名单"><svg width="16" height="16"><use href="#i-ban"/></svg></button>' +
+    '</div>';
+  }
+  function openCatCardItem(it) {
+    if (!it) return;
+    const a = it.action, type = it.type;
+    if (a === 'random') { playRandom(); return; }
+    if (a === 'hot') { openCategory('hot', 'hot', i18n.t('home.hot')); return; }
+    if (a === 'cat') {
+      if (type === 'country') openCategory('country', it.code || '', it.name || it.title);
+      else if (type === 'language') openCategory('language', it.lang || '', it.name || it.title);
+      else if (type === 'decade') openCategory('decade', it.tag || '', it.name || it.title);
+      else openCategory('genre', it.tag || '', it.name || it.title);
+      return;
+    }
+    if (a === 'manual-play') {
+      const st = manualStationList().find(function (s) { return s.stationuuid === it.uuid; });
+      if (st) playStation(st);
+      return;
+    }
+    if (a === 'manual-add') { switchView('settings'); return; }
+    switchView('home');
+  }
+  function toastCat(msg) {
+    let el = $('cat-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'cat-toast'; el.className = 'cat-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(function () { el.classList.remove('show'); }, 1600);
+  }
+
   /* ---------- 视图切换 ---------- */
   function switchView(name) {
     hideAllDelete();
@@ -308,13 +409,18 @@
     const del = reorderable
       ? '<span class="cc-del"><svg width="11" height="11"><use href="#i-x"/></svg><span class="cc-del-txt">' + esc(i18n.t('home.deleteConfirm')) + '</span></span>' : '';
     const hue = ((Number(opts.hue) % 6) + 6) % 6 || 0;
-    return '<button class="cat-card' + (reorderable ? ' reorderable' : '') + '" data-hue="' + hue + '" data-action="' + esc(opts.action) + '"' +
+    const favId = 'cat:' + (opts.group || '') + ':' + (opts.key || '');
+    const isFav = store.catFav.has(favId);
+    const heart = '<span class="cc-heart" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span>';
+    const black = '<span class="cc-black" data-role="catblack" aria-label="' + esc(i18n.t('catfav.banned')) + '"><svg width="11" height="11"><use href="#i-ban"/></svg></span>';
+    return '<button class="cat-card' + (reorderable ? ' reorderable' : '') + (isFav ? ' is-catfav' : '') + '" data-hue="' + hue + '" data-action="' + esc(opts.action) + '"' +
       ' data-type="' + esc(opts.type || '') + '"' +
       ' data-key="' + esc(opts.key || '') + '"' +
+      ' data-catgroup="' + esc(opts.group || '') + '"' +
       ' data-title="' + esc(opts.name || '') + '"' + dataAttr + '>' +
       '<span class="cc-text"><span class="cc-name">' + esc(opts.name) + '</span>' + sub + '</span>' +
-      '<span class="cc-icon">' + (opts.iconSvg || '<svg width="18" height="18"><use href="#i-music"/></svg>') + '</span>' +
-      del +
+      '<span class="cc-icon-wrap">' + heart + '<span class="cc-icon">' + (opts.iconSvg || '<svg width="18" height="18"><use href="#i-music"/></svg>') + '</span></span>' +
+      del + black +
     '</button>';
   }
 
@@ -335,7 +441,7 @@
     const hues = hueFor(group, keys);
     const ordered = store.order.apply(group, visible, function (c) { return mapper(c).key; });
     return ordered.map(function (c) {
-      const o = mapper(c); o.hue = hues[String(o.key)] || 0; return catCardHtml(o);
+      const o = mapper(c); o.hue = hues[String(o.key)] || 0; o.group = group; return catCardHtml(o);
     }).join('');
   }
 
@@ -366,11 +472,11 @@
   function renderHome() {
     // 分类（快速）：随机 + 热门
     setHomeGroup('home-quick', catCardHtml({
-      action: 'random', type: 'quick', key: 'random', hue: 0,
+      action: 'random', type: 'quick', key: 'random', hue: 0, group: 'quick',
       name: i18n.t('home.random'), sub: i18n.t('quick.randomSub'),
       iconSvg: '<svg width="18" height="18"><use href="#i-shuffle"/></svg>',
     }) + catCardHtml({
-      action: 'hot', type: 'quick', key: 'hot', hue: 1,
+      action: 'hot', type: 'quick', key: 'hot', hue: 1, group: 'quick',
       name: i18n.t('home.hot'), sub: i18n.t('home.hotSub'),
       iconSvg: '<svg width="18" height="18"><use href="#i-flame"/></svg>',
     }));
@@ -419,7 +525,7 @@
   function renderManualCards() {
     const list = manualStationList();
     let html = catCardHtml({
-      action: 'manual-add', type: 'manual', key: '__add__', hue: 0,
+      action: 'manual-add', type: 'manual', key: '__add__', hue: 0, group: 'manual',
       name: i18n.t('manual.addCard'), sub: i18n.t('manual.emptySub'),
       iconSvg: '<svg width="18" height="18"><use href="#i-plus"/></svg>',
     });
@@ -427,7 +533,7 @@
     const mhues = hueFor('manual', mkeys);
     const ordered = store.order.apply('manual', list, function (s) { return s.stationuuid; });
     html += ordered.map(function (s) {
-      return catCardHtml({
+      return catCardHtml({ group: 'manual',
         action: 'manual-play', type: 'manual', key: s.stationuuid, handle: true, hue: mhues[String(s.stationuuid)] || 0,
         name: s.name, sub: '', iconSvg: '<svg width="18" height="18"><use href="#i-music"/></svg>',
         data: { uuid: s.stationuuid },
@@ -665,7 +771,7 @@
     function down(e) {
       const card = e.target.closest('.cat-card');
       if (!card || !isReorderableCard(card)) return;
-      if (e.target.closest('.cc-del')) return;
+      if (e.target.closest('.cc-del') || e.target.closest('.cc-black')) return;
       const grid = card.closest('.cat-grid');
       if (!grid || !GROUP_BY_ID[grid.id]) return;
       if (dropCleanup) dropCleanup();
@@ -736,7 +842,7 @@
       if (e.target.closest('.cat-card')) e.preventDefault();
     });
     document.addEventListener('pointerdown', function (e) {
-      if (e.target.closest && e.target.closest('.cc-del')) return;
+      if (e.target.closest && e.target.closest('.cc-del, .cc-black')) return;
       if (Date.now() - delJustShown < 400) return;
       if (document.querySelector('.cat-card.del-mode, .cat-card.armed')) hideAllDelete();
     }, true);
@@ -888,6 +994,18 @@
         '</div>';
       }).join('');
     }
+    // 收藏标签卡片
+    const cfl = $('catfav-list');
+    const catFavList = store.catFav.list();
+    cfl.innerHTML = catFavList.length
+      ? catFavList.map(favCatCardHtml).join('')
+      : emptyHtml(i18n.t('catfav.empty'), i18n.t('catfav.emptySub'));
+    // 标签卡片黑名单
+    const cbl = $('catblack-list');
+    const catBlackList = store.catBlack.list();
+    cbl.innerHTML = catBlackList.length
+      ? catBlackList.map(blackCatCardHtml).join('')
+      : emptyHtml(i18n.t('catblack.empty'), i18n.t('catblack.emptySub'));
     // 黑名单
     const blList = store.blacklist.list();
     const blEl = $('blacklist-list');
@@ -1225,8 +1343,19 @@
         return;
       }
       // 长按刚出叉：紧随的 click 只吞掉，不触发"点别处收起"
-      if (Date.now() - delJustShown < 400 && e.target.closest('.cat-card') && !e.target.closest('.cc-del')) {
+      if (Date.now() - delJustShown < 400 && e.target.closest('.cat-card') && !e.target.closest('.cc-del, .cc-black')) {
         e.stopPropagation();
+        return;
+      }
+      const blackEl = e.target.closest('.cc-black');
+      if (blackEl) {
+        const card0 = blackEl.closest('.cat-card');
+        if (card0) {
+          store.catBlack.add(catCardItem(card0));
+          hideAllDelete();
+          toastCat(i18n.t('catfav.banned'));
+          renderPreferences();
+        }
         return;
       }
       const delEl = e.target.closest('.cc-del');
@@ -1239,6 +1368,28 @@
           card.classList.add('del-mode', 'armed');
           armDelAutoHide();
         }
+        return;
+      }
+      // 首页标签卡：双击收藏 / 单击延后执行原导航（覆盖 random/hot/cat/manual-*）
+      const catTapCard = e.target.closest('.cat-card');
+      if (catTapCard && !e.target.closest('.cc-del, .cc-black')) {
+        const tapId = catCardId(catTapCard);
+        const nowTap = Date.now();
+        if (tapId === lastCatTap.id && nowTap - lastCatTap.at < 320 && lastCatTap.timer) {
+          clearTimeout(lastCatTap.timer);
+          const on = store.catFav.toggle(catCardItem(catTapCard));
+          refreshCatCardFav(catTapCard);
+          if (currentView === 'favorites') renderPreferences();
+          toastCat(on ? i18n.t('tab.preferences') : i18n.t('catfav.remove'));
+          lastCatTap = { id: '', at: 0, timer: null };
+          e.stopPropagation();
+          return;
+        }
+        if (lastCatTap.timer) clearTimeout(lastCatTap.timer);
+        const tapEl = e.target.closest('[data-action]') || catTapCard;
+        const timer = setTimeout(function () { runCatCardAction(tapEl); }, 320);
+        lastCatTap = { id: tapId, at: nowTap, timer: timer };
+        e.stopPropagation();
         return;
       }
       // 设置页：中继开关
@@ -1283,6 +1434,17 @@
         if (action === 'unblack') {
           const st = stationOf(actionEl.closest('.station').getAttribute('data-uuid'));
           if (st) { store.blacklist.remove(st.stationuuid); renderPreferences(); }
+          return;
+        }
+        if (action === 'catfav-open' || action === 'catfav-remove' || action === 'catblack-restore') {
+          const id = actionEl.getAttribute('data-catid');
+          if (action === 'catfav-open') {
+            openCatCardItem(store.catFav.list().find(function (x) { return x.id === id; }));
+          } else if (action === 'catfav-remove') {
+            store.catFav.remove(id); renderPreferences(); refreshAllCatCardFav();
+          } else {
+            store.catBlack.remove(id); renderPreferences();
+          }
           return;
         }
         if (action === 'random') { playRandom(); return; }
@@ -1655,6 +1817,7 @@
     i18n.apply(document);
     switchView(currentView); // 触发标题 + 视图懒渲染重刷
     renderHome();
+    refreshAllCatCardFav();
     renderSearchChips();
     if (currentView === 'category' && currentCategory) {
       renderCategory();
