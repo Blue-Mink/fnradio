@@ -21,10 +21,10 @@
 
 ## 安装
 
-当前版本 **v0.0.18**。当前版本 **v0.0.18**。从 FnDepot 应用商店搜索「世界之声」，或手动安装 Release 里的 FPK：
+当前版本 **v0.0.19**。从 FnDepot 应用商店搜索「世界之声」，或手动安装 Release 里的 FPK：
 
 ```bash
-appcenter-cli install-fpk fnradio-0.0.18-fnos-amd64.fpk --volume 1
+appcenter-cli install-fpk fnradio-0.0.19-fnos-amd64.fpk --volume 1
 ```
 
 - 服务端口：`32678`（安装向导可改）

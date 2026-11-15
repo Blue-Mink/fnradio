@@ -1363,7 +1363,6 @@
     $('player-sheet').addEventListener('click', function (e) {
       if (!e.target.closest('.ps-card')) { closeSheet(); }
     });
-    $('ps-close').addEventListener('click', closeSheet);
     // 队列：点遮罩 / 关闭按钮关闭；点条目切换电台
     $('qs-close').addEventListener('click', closeQueue);
     $('queue-sheet').addEventListener('click', function (e) {
@@ -1453,14 +1452,14 @@
     }).join('');
   }
 
-  // 播放器卡片手势（0.0.18）：pointer + rAF + 方向锁，防抖、锁背景滚动
-  // 左滑收藏+退出 / 右滑拉黑+退出 / 上滑退出 / 下滑下一首并退出 / 双击退出
+  // 播放器卡片手势：pointer + rAF + 方向锁，防抖、锁背景滚动（0.0.19 回退语义）
+  // 左滑收藏+退出 / 右滑拉黑+退出 / 上滑退出 / 下滑下一首（不退出）
   function bindSheetSwipe() {
     const card = $('ps-card');
     const sheet = $('player-sheet');
     if (!card) return;
     let sx = 0, sy = 0, dx = 0, dy = 0;
-    let axis = null, tracking = false, pid = null, raf = 0, lastTap = 0;
+    let axis = null, tracking = false, pid = null, raf = 0;
 
     function isControl(t) { return t && t.closest && t.closest('button, input, .ps-volume, .ps-close'); }
     function apply() {
@@ -1502,11 +1501,7 @@
       tracking = false; clear();
       const ax = Math.abs(dx), ay = Math.abs(dy);
       const st = player.state.current;
-      if (ax < 10 && ay < 10) {              // 短按：双击退出
-        const now = Date.now();
-        if (now - lastTap < 300) { lastTap = 0; closeSheet(); return; }
-        lastTap = now; dx = dy = 0; axis = null; return;
-      }
+      if (ax < 10 && ay < 10) { dx = dy = 0; axis = null; return; }  // 短按：无操作
       if (axis === 'x' && ax > 70) {
         if (dx < 0) {
           if (st && !store.favorites.has(st.stationuuid)) {
@@ -1521,7 +1516,7 @@
         }
       } else if (axis === 'y' && ay > 70) {
         if (dy < 0) { closeSheet(); }                 // 上滑：退出
-        else { playNext(); closeSheet(); }            // 下滑：下一首并退出
+        else { playNext(); }                    // 下滑：下一首（不退出卡片）
       }
       dx = dy = 0; axis = null;
     }
@@ -1529,7 +1524,6 @@
     card.addEventListener('pointermove', move, { passive: false });
     card.addEventListener('pointerup', up);
     card.addEventListener('pointercancel', up);
-    card.addEventListener('dblclick', function (e) { if (!isControl(e.target)) closeSheet(); });
     // 兜底：卡片上的 touchmove 直接拦下，彻底挡住背景列表滚动
     sheet.addEventListener('touchmove', function (e) {
       if (e.target.closest && e.target.closest('#ps-card') && e.cancelable) e.preventDefault();

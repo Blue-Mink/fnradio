@@ -84,7 +84,9 @@ def check_meta(root: Path):
         errs.append("fpk.sha256 版本 %s != manifest %s" % (m.group(2), v))
     # README 不得残留旧版本安装命令
     rd = (root / "README.md").read_text(encoding="utf-8")
-    if re.search(r"fnradio-0\.0\.(?!18)\d+-fnos", rd):
+    # 动态取当前版本，避免升版后门禁写死旧号而恒报错
+    pat = r"fnradio-0\.0\.(?!" + re.escape(v.lstrip("v").split(".")[-1]) + r")\d+-fnos"
+    if re.search(pat, rd):
         errs.append("README 残留旧版本 FPK 文件名")
     if v not in rd:
         errs.append("README 未提及当前版本 %s" % v)
