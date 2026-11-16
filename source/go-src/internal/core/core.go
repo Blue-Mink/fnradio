@@ -36,12 +36,16 @@ var RadioSources = []string{
 	"all.api.radio-browser.info",
 }
 
-// CNSourceList 中国电台社区合集源清单（设置页只读展示；与 radio-browser 镜像不同，
-// 这些是整包聚合源，禁用会让「中国电台」分组整体消失，故不提供删除）。
+// CNSourceList 中国电台社区合集接口清单（设置页只读展示；与 radio-browser 镜像不同，
+// 这些是整包聚合接口，禁用会让「中国电台」分组整体消失，故不提供删除）。
+// 每条按「接口名 — 干净端点」展示：都是返回电台数据的真实社区接口，
+// 不暴露 github 仓库文件路径（那只是项目链接，不是接口）。
 func CNSourceList() []string {
 	return []string{
-		"https://" + cnSourceGist,
-		"https://" + cnSourceM3U,
+		"czyt 国内电台 JSON 接口 — gist.githubusercontent.com",
+		"dazui 广播台表接口 — raw.githubusercontent.com",
+		"radio-browser 中国台接口 — de1.api.radio-browser.info",
+		"iptv-org 中文台表接口 — iptv-org.github.io",
 	}
 }
 

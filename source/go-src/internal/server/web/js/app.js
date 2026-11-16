@@ -1250,7 +1250,7 @@
   }
 
   /* ---------- Settings ---------- */
-  let appVersion = '0.0.26';   // 由 /gr-status 返回的 version 覆盖
+  let appVersion = '0.0.39';   // 由 /gr-status 返回的 version 覆盖
 
   function kvRow(k, v, dot, cls) {
     const dotHtml = dot ? '<span class="dot ' + esc(dot) + '"></span>' : '';
@@ -1491,7 +1491,7 @@
       if (cnList.length) {
         html += '<div class="kv-row"><div class="k"><span class="txt" style="opacity:.62">' + esc(i18n.t('sources.cnTitle')) + '</span></div></div>';
         html += cnList.map(function (s) {
-          return '<div class="kv-row"><div class="k"><span class="txt mono" style="opacity:.85">' + esc(s) + '</span></div></div>';
+          return '<div class="kv-row"><div class="k"><span class="txt mono">' + esc(s) + '</span></div></div>';
         }).join('');
       }
       target.innerHTML = html;

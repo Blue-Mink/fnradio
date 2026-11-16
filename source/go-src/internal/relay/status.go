@@ -161,8 +161,9 @@ func (c *connTrack) prewarm(stations []map[string]any) {
 	c.mu.Unlock()
 }
 
-// AppVersion 应用版本（与 manifest 保持一致，升版时同步修改）。
-const AppVersion = "0.0.26"
+// AppVersion 应用版本。构建时经 -ldflags -X 注入 manifest 版本；
+// 这里的默认值仅作未注入时的兜底，正常发布应与 manifest 一致。
+var AppVersion = "0.0.39"
 
 // stats 连通性统计：五项统一按「电台」口径，四类相加恒等于 total。
 // 每个电台按其流主机（host）的缓存结论归类；同一 host 的多个电台同状态。
