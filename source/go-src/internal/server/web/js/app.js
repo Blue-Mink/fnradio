@@ -241,6 +241,7 @@
   /* ---------- 首页标签卡片：收藏 / 拉黑 / 打开 ---------- */
   // 双击收藏窗口：单击延后 320ms 执行导航，第二次点击取消并收藏
   let lastCatTap = { id: '', at: 0, timer: null };
+  let lastFavTap = { id: '', at: 0, timer: null };  // 收藏页标签卡双击取消收藏
   function runCatCardAction(el) {
     const action = el.getAttribute('data-action');
     if (action === 'random') { playRandom(); return; }
@@ -255,6 +256,13 @@
     if (action === 'cat') {
       const type = el.getAttribute('data-type') || 'genre';
       const title = el.getAttribute('data-title') || '';
+      // 记下点开的这张卡 + 它当时的视口位置，返回时精确回到这张卡（焦点不丢）
+      homeAnchor = {
+        group: el.getAttribute('data-catgroup') || '',
+        key: el.getAttribute('data-key') || '',
+        offsetTop: el.getBoundingClientRect().top,
+      };
+      if (type === 'cn') { openCategory('cn', el.getAttribute('data-cngroup') || '', title); return; }
       if (type === 'country') openCategory('country', el.getAttribute('data-code') || '', title);
       else if (type === 'language') openCategory('language', el.getAttribute('data-lang') || '', title);
       else if (type === 'decade') openCategory('decade', el.getAttribute('data-tag') || '', title);
@@ -294,11 +302,9 @@
     const name = it.name || it.title || it.key || '';
     const sub = it.title && it.title !== name ? it.title : i18n.t('prefs.catfav');
     const heart = '<span class="cc-heart" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart-fill"/></svg></span>';
-    const close = '<span class="cc-remove" data-action="catfav-remove" data-catid="' + esc(it.id) + '" aria-label="' + esc(i18n.t('catfav.remove')) + '"><svg width="11" height="11"><use href="#i-x"/></svg></span>';
     return '<button class="cat-card fav-card is-catfav" data-hue="' + favHue(it.id) + '" data-action="catfav-open" data-catid="' + esc(it.id) + '" data-title="' + esc(name) + '">' +
       '<span class="cc-text"><span class="cc-name">' + esc(name) + '</span><span class="cc-count">' + esc(sub) + '</span></span>' +
       '<span class="cc-icon-wrap">' + heart + '<span class="cc-icon"><svg width="18" height="18"><use href="#i-music"/></svg></span></span>' +
-      close +
     '</button>';
   }
   function blackCatCardHtml(it) {
@@ -320,6 +326,7 @@
     const a = it.action, type = it.type;
     if (a === 'random') { playRandom(); return; }
     if (a === 'hot') { openCategory('hot', 'hot', i18n.t('home.hot')); return; }
+    if (a === 'cn') { openCategory('cn', it.key || '', it.name || it.title); return; }
     if (a === 'cat') {
       if (type === 'country') openCategory('country', it.code || '', it.name || it.title);
       else if (type === 'language') openCategory('language', it.lang || '', it.name || it.title);
@@ -351,6 +358,8 @@
   /* ---------- 视图切换 ---------- */
   function switchView(name) {
     hideAllDelete();
+    saveScroll(currentView);   // 先记旧视图位置，再切
+    const fromView = currentView;
     currentView = name;
     document.querySelectorAll('.view').forEach(function (v) {
       v.classList.toggle('active', v.getAttribute('data-view') === name);
@@ -373,7 +382,57 @@
     if (name === 'settings') renderSettings();
     if (name === 'home') renderHome();
     if (name === 'search' && !$('search-result-list').children.length) doSearch(); // 首次进搜索页自动出热门
-    window.scrollTo({ top: 0 });
+    // 滚动位置记忆：返回时恢复原位（焦点回到原来那张卡）
+    restoreScroll(name, fromView);
+  }
+
+  // 各视图滚动位置记忆 + 来源卡锚点（首页滚到哪张卡，返回就回哪张卡）
+  const scrollMemo = {};
+  let homeAnchor = null;   // {group, key} 进分类前点开的那张卡
+  function saveScroll(view) {
+    if (!view) return;
+    const y = window.scrollY || document.scrollingElement.scrollTop || 0;
+    if (y > 0) scrollMemo[view] = y;
+  }
+  // 找到锚点卡元素（data-catgroup + data-key 匹配）
+  function findAnchorCard(a) {
+    if (!a) return null;
+    const cards = document.querySelectorAll('.cat-card');
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      if (c.getAttribute('data-catgroup') === a.group && c.getAttribute('data-key') === a.key) return c;
+    }
+    return null;
+  }
+  function restoreScroll(view, fromView) {
+    const y = scrollMemo[view] || 0;
+    // 锚点只在「从分类列表返回首页」时生效：从其它页面回首页不该被旧锚点劫持
+    const anchor = (view === 'home' && fromView === 'category') ? homeAnchor : null;
+    const useAnchor = !!anchor;
+    const apply = function () {
+      if (useAnchor) {
+        const el = findAnchorCard(anchor);
+        if (el) {
+          // 按点击时的视口偏移精确还原（不依赖 scrollIntoView 的居中语义）
+          const scrollNow = window.scrollY || document.scrollingElement.scrollTop || 0;
+          const absTop = el.getBoundingClientRect().top + scrollNow;
+          const target = Math.max(0, Math.round(absTop - (anchor.offsetTop || 0)));
+          window.scrollTo({ top: target, behavior: 'auto' });
+          return;
+        }
+      }
+      window.scrollTo({ top: y, behavior: 'auto' });
+    };
+    // 双 rAF + 延时兜底：首页渲染后 DOM 还会重排一次（排序记忆），需再定位一次
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        apply();
+        setTimeout(apply, 120);
+        setTimeout(apply, 400);
+      });
+    });
+    // 锚点一次性：用过即失效，避免以后回首页被旧锚点劫持
+    if (useAnchor) homeAnchor = null;
   }
 
   /* ---------- Home ---------- */
@@ -414,8 +473,11 @@
     Object.keys(data).forEach(function (k) {
       dataAttr += ' data-' + k + '="' + esc(String(data[k])) + '"';
     });
+    // 电台数：卡片中央只显示数字；名称退为下方小字
     const sub = opts.sub
       ? '<span class="cc-count">' + esc(opts.sub) + '</span>' : '';
+    const num = opts.num
+      ? '<span class="cc-num">' + esc(opts.num) + '</span>' : '';
     // 可排序卡：整卡直接拖动；移除叉长按出现并自动收起（不再需要拖拽手柄）
     const reorderable = !!opts.handle;
     const del = reorderable
@@ -430,15 +492,16 @@
       ' data-key="' + esc(opts.key || '') + '"' +
       ' data-catgroup="' + esc(opts.group || '') + '"' +
       ' data-title="' + esc(opts.name || '') + '"' + dataAttr + '>' +
-      '<span class="cc-text"><span class="cc-name">' + esc(opts.name) + '</span>' + sub + '</span>' +
+      '<span class="cc-text"><span class="cc-name">' + esc(opts.name) + '</span>' + sub + '</span>' + num +
       '<span class="cc-icon-wrap">' + heart + '<span class="cc-icon">' + (opts.iconSvg || '<svg width="18" height="18"><use href="#i-music"/></svg>') + '</span></span>' +
       del + black +
     '</button>';
   }
 
+  // 卡片中央只显示电台数（纯数字，不带文案）
   function countSub(count) {
     const n = parseInt(count || 0, 10);
-    return n > 0 ? n.toLocaleString() + ' ' + i18n.t('search.resultCount').trim() : '';
+    return n > 0 ? n.toLocaleString() : '';
   }
 
   function setHomeGroup(id, html) {
@@ -458,6 +521,20 @@
   }
 
   const DYNAMIC_GROUP_KEYS = ['popular', 'styles', 'electronic', 'talk', 'moods'];
+  const GROUP_FOLD_KEY = 'gr.group-fold.v1';
+  // fold key -> grid id: CN head uses cnradio but grid id is home-cn (legacy mismatch)
+  const FOLD_GRID_IDS = { cnradio: 'home-cn', favorites: 'favorites-list', catfav: 'catfav-list', blacklist: 'blacklist-list', catblack: 'catblack-list'};
+  function foldGridId(key) { return FOLD_GRID_IDS[key] || ('home-' + key); }
+  function groupFolded(key) {
+    try { const m = JSON.parse(localStorage.getItem(GROUP_FOLD_KEY) || '{}'); return !!(m && m[key]); }
+    catch (e) { return false; }
+  }
+  function setGroupFolded(key, folded) {
+    try {
+      const m = JSON.parse(localStorage.getItem(GROUP_FOLD_KEY) || '{}') || {};
+      m[key] = folded; localStorage.setItem(GROUP_FOLD_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
   function renderDynamicGroups() {
     const host = $('home-dynamic-groups');
     if (!host) return;
@@ -466,8 +543,13 @@
     let html = '';
     list.forEach(function (g) {
       if (!(homeCats[g.key] || []).length) return;
-      html += '<div class="group"><div class="group-title">' + esc(i18n.t('group.' + g.key)) + '</div>' +
-              '<div class="cat-grid" id="home-' + esc(g.key) + '"></div></div>';
+      const folded = groupFolded(g.key);
+      html += '<div class="group group-fold">' +
+        '<button class="group-fold-head" data-foldgroup="' + esc(g.key) + '" aria-expanded="' + (folded ? 'false' : 'true') + '">' +
+          '<span class="group-title">' + esc(i18n.t('group.' + g.key)) + '</span>' +
+          '<span class="group-fold-chev' + (folded ? ' folded' : '') + '"></span>' +
+        '</button>' +
+        '<div class="cat-grid' + (folded ? ' folded' : '') + '" id="home-' + esc(g.key) + '"></div></div>';
     });
     host.innerHTML = html;
     list.forEach(function (g) {
@@ -475,43 +557,60 @@
       setHomeGroup('home-' + g.key, renderCatGroup(g.key, homeCats[g.key] || [], function (c) {
         return { action: 'cat', type: 'genre', key: c.name,
           name: catLabel(c.name, c.label), handle: true,
-          sub: countSub(c.count), iconSvg: catIcon(c.icon),
+          num: countSub(c.count), iconSvg: catIcon(c.icon),
           data: { tag: c.name, label: c.label || '' } };
       }));
     });
   }
 
   function renderHome() {
-    // 分类（快速）：随机 + 热门
-    setHomeGroup('home-quick', catCardHtml({
-      action: 'random', type: 'quick', key: 'random', hue: 0, group: 'quick',
-      name: i18n.t('home.random'), sub: i18n.t('quick.randomSub'),
-      iconSvg: '<svg width="18" height="18"><use href="#i-shuffle"/></svg>',
-    }) + catCardHtml({
-      action: 'hot', type: 'quick', key: 'hot', hue: 1, group: 'quick',
-      name: i18n.t('home.hot'), sub: i18n.t('home.hotSub'),
-      iconSvg: '<svg width="18" height="18"><use href="#i-flame"/></svg>',
+    // 快速入口（随机 + 热门）：可拖动排序
+    const quickCards = [
+      { key: 'random', action: 'random', name: i18n.t('home.random'), sub: i18n.t('quick.randomSub'),
+        iconSvg: '<svg width="18" height="18"><use href="#i-shuffle"/></svg>' },
+      { key: 'hot', action: 'hot', name: i18n.t('home.hot'), sub: i18n.t('home.hotSub'),
+        iconSvg: '<svg width="18" height="18"><use href="#i-flame"/></svg>' },
+    ];
+    setHomeGroup('home-quick', renderCatGroup('quick', quickCards, function (q) {
+      return { action: q.action, type: 'quick', key: q.key, handle: true,
+        name: q.name, sub: q.sub, iconSvg: q.iconSvg };
     }));
 
     renderDynamicGroups();
 
     setHomeGroup('home-decades', renderCatGroup('decades', homeCats.decades || [], function (c) {
       return { action: 'cat', type: 'decade', key: c.name, name: catLabel(c.name, c.label), handle: true,
-        sub: countSub(c.count), iconSvg: catIcon(c.icon), data: { tag: c.name, label: c.label || '' } };
+        num: countSub(c.count), iconSvg: catIcon(c.icon), data: { tag: c.name, label: c.label || '' } };
     }));
 
     setHomeGroup('home-countries', renderCatGroup('countries', homeCats.countries || [], function (c) {
       return { action: 'cat', type: 'country', key: c.code, name: catLabel(c.name, c.label), handle: true,
-        sub: countSub(c.count), iconSvg: countryIcon(c.code), data: { code: c.code, label: c.name } };
+        num: countSub(c.count), iconSvg: countryIcon(c.code), data: { code: c.code, label: c.name } };
     }));
 
     setHomeGroup('home-languages', renderCatGroup('languages', homeCats.languages || [], function (c) {
       return { action: 'cat', type: 'language', key: c.name, name: catLabel(c.name, c.label), handle: true,
-        sub: countSub(c.count), iconSvg: '<svg width="18" height="18"><use href="#i-globe"/></svg>',
+        num: countSub(c.count), iconSvg: '<svg width="18" height="18"><use href="#i-globe"/></svg>',
         data: { lang: c.name, label: c.name } };
     }));
 
     setHomeGroup('home-manual', renderManualCards());
+    applyStaticFoldState();
+  }
+
+  // 静态分组（年代/国家/语种/手动添加）折叠状态恢复：与动态分组共用 GROUP_FOLD_KEY
+  function applyStaticFoldState() {
+    ['cnradio', 'decades', 'countries', 'languages', 'manual', 'favorites', 'catfav', 'blacklist', 'catblack'].forEach(function (k) {
+      const head = document.querySelector('.group-fold-head[data-foldgroup="' + k + '"]');
+      const folded = groupFolded(k);
+      if (head) {
+        head.setAttribute('aria-expanded', folded ? 'false' : 'true');
+        const chev = head.querySelector('.group-fold-chev');
+        if (chev) chev.classList.toggle('folded', folded);
+      }
+      const grid = $(foldGridId(k));
+      if (grid) grid.classList.toggle('folded', folded);
+    });
   }
 
   // 拉取 relay 分组分类（流派/年龄/国家/语言）
@@ -529,6 +628,45 @@
       }
     } catch (e) {}
     renderHome();
+    loadCnGroups();
+  }
+
+  /* ---------- 中国电台分组（/gr-cn 社区合集） ---------- */
+  let cnMeta = null;   // {counts:{组名:台数}, order:[...]}
+  const CN_MAIN_GROUPS = ['精选', '央广', '央视', '国广', '直辖市', '港澳台', '综合'];
+
+  async function loadCnGroups() {
+    cnMeta = await api.cnMeta();
+    renderCnGroup();
+  }
+
+  function cnGroupCards() {
+    if (!cnMeta || !cnMeta.counts) return [];
+    const counts = cnMeta.counts;
+    const order = Array.isArray(cnMeta.order) ? cnMeta.order : CN_MAIN_GROUPS;
+    // 顺序：精选 → 央广/央视/国广/直辖市/港澳台（order 定义的固定组）→ 省份按台数降序 → 综合/网络垫底
+    const fixed = order.filter(function (g) { return (counts[g] || 0) > 0 && g !== '综合' && g !== '网络'; });
+    const provinces = Object.keys(counts).filter(function (g) {
+      return (counts[g] || 0) > 0 && g !== '综合' && g !== '网络' && fixed.indexOf(g) < 0;
+    }).sort(function (a, b) { return (counts[b] || 0) - (counts[a] || 0); });
+    const tail = ['综合', '网络'].filter(function (g) { return (counts[g] || 0) > 0; });
+    const groups = fixed.concat(provinces, tail);
+    return groups.map(function (g) {
+      const zh = g === '精选' ? i18n.t('cn.featured') : g;
+      return { action: 'cat', type: 'cn', key: g, name: zh, handle: true,
+        num: countSub(counts[g]),
+        iconSvg: '<svg width="18" height="18"><use href="#i-globe"/></svg>',
+        data: { cnGroup: g } };
+    });
+  }
+
+  function renderCnGroup() {
+    const wrap = $('cn-group-wrap');
+    if (!wrap) return;
+    const cards = cnGroupCards();
+    if (!cards.length) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    setHomeGroup('home-cn', renderCatGroup('cnradio', cards, function (c) { return c; }));
   }
 
   /* ---------- 手动添加 ---------- */
@@ -556,6 +694,8 @@
 
   /* ---------- 首页卡片：拖拽手柄排序 + 长按删除 ---------- */
   const GROUP_BY_ID = {
+    'home-quick': 'quick',
+    'home-cn': 'cnradio',
     'home-decades': 'decades', 'home-countries': 'countries',
     'home-languages': 'languages', 'home-manual': 'manual',
   };
@@ -897,6 +1037,21 @@
     let req;
     if (currentCategory.type === 'hot') {
       req = api.hot(200);
+    } else if (currentCategory.type === 'cn') {
+      // 中国电台组：走 /gr-cn（后端聚合社区合集），最多 300 条
+      req = api.cnStations(currentCategory.key, 300);
+      req.then(function (arr) {
+        const items = filterBlacklisted(arr || []);
+        if (!items.length) {
+          list.innerHTML = emptyHtml(i18n.t('cat.empty'), i18n.t('cn.loadingHint'));
+        } else {
+          list.innerHTML = items.map(function (s) { return stationHtml(s); }).join('');
+        }
+        refreshConnDots();
+      }).catch(function () {
+        list.innerHTML = emptyHtml(i18n.t('player.error'), '');
+      });
+      return;
     } else {
       const params = { order: 'votes', reverse: true, limit: 200 };
       if (currentCategory.type === 'country') params.countrycode = currentCategory.key;
@@ -924,14 +1079,14 @@
     try {
       const raw = (await api.tags()) || [];
       // 取 stationcount 前 16 的标签作为快捷 chips
-      tags = raw.filter(function (t) { return t.stationcount > 100; }).slice(0, 16);
+      tags = raw.filter(function (t) { return t.stationcount > 100; }).slice(0, 24);
     } catch (e) { tags = []; }
     renderSearchChips();
   }
 
   function renderSearchChips() {
     // 国家 chips
-    const countryList = countries.slice(0, 20);
+    const countryList = countries.slice(0, 30);
     let cHtml = '<button class="chip' + (searchCountry === '' ? ' active' : '') + '" data-action="country" data-code="">' + i18n.t('search.all') + '</button>';
     countryList.forEach(function (c) {
       const code = c.iso_3166_1 || '';
@@ -958,8 +1113,50 @@
     $('search-tag-chips').innerHTML = tHtml;
   }
 
+  // 输入时：按关键字匹配预选标签/国家，展示在搜索框下方作为补齐建议（点击即采用）
+  function renderSuggest(kw) {
+    const box = $('search-suggest');
+    if (!box) return;
+    kw = String(kw || '').trim().toLowerCase();
+    if (!kw) { box.hidden = true; box.innerHTML = ''; return; }
+    const hits = [];
+    // 匹配标签（最多 6 个）
+    tags.forEach(function (tg) {
+      if (hits.length >= 6) return;
+      const name = tg.name || '';
+      const tKey = 'tag.' + name;
+      const label = i18n.t(tKey);
+      const disp = label === tKey ? name : label;
+      if (name.toLowerCase().indexOf(kw) >= 0 || disp.toLowerCase().indexOf(kw) >= 0) {
+        if (!hits.some(function (h) { return h.type === 'tag' && h.value === name; })) {
+          hits.push({ type: 'tag', value: name, label: disp, icon: '#i-music' });
+        }
+      }
+    });
+    // 匹配国家（最多 4 个）
+    countries.forEach(function (ct) {
+      if (hits.length >= 10) return;
+      const name = ct.name || '';
+      if (name.toLowerCase().indexOf(kw) >= 0) {
+        if (!hits.some(function (h) { return h.type === 'country' && h.value === (ct.iso_3166_1 || ''); })) {
+          hits.push({ type: 'country', value: ct.iso_3166_1 || '', label: name, icon: '#i-globe' });
+        }
+      }
+    });
+    if (!hits.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    let html = '<div class="suggest-label">' + esc(i18n.t('search.suggestLabel')) + '</div><div class="suggest-chips">';
+    hits.forEach(function (h) {
+      html += '<button class="suggest-chip" data-action="suggest" data-stype="' + h.type + '" data-svalue="' + esc(h.value) + '">' +
+        '<svg width="13" height="13"><use href="' + h.icon + '"/></svg>' + esc(h.label) + '</button>';
+    });
+    html += '</div>';
+    box.innerHTML = html;
+  }
+
   function doSearch() {
     const kw = $('search-input').value.trim();
+    renderSuggest(kw);
     const list = $('search-result-list');
     list.innerHTML = skeletonHtml(5);
 
@@ -1033,6 +1230,7 @@
       }).join('');
     }
     refreshConnDots();
+    applyStaticFoldState();
   }
 
   /* ---------- History ---------- */
@@ -1052,11 +1250,20 @@
   }
 
   /* ---------- Settings ---------- */
-  function kvRow(k, v, dot) {
+  let appVersion = '0.0.26';   // 由 /gr-status 返回的 version 覆盖
+
+  function kvRow(k, v, dot, cls) {
     const dotHtml = dot ? '<span class="dot ' + esc(dot) + '"></span>' : '';
     return '<div class="kv-row"><div class="k">' + dotHtml +
       '<span class="txt">' + esc(k) + '</span></div>' +
       '<div class="v">' + esc(v) + '</div></div>';
+  }
+  // 状态圆点放在 value（已同步/运行中）前面，不再是 label 前缀
+  function kvRowDot(k, v, dot) {
+    const dotHtml = '<span class="dot ' + esc(dot) + '"></span>';
+    return '<div class="kv-row"><div class="k">' +
+      '<span class="txt">' + esc(k) + '</span></div>' +
+      '<div class="v">' + dotHtml + esc(v) + '</div></div>';
   }
 
   function relayUpstreamLabel(relay) {
@@ -1067,26 +1274,38 @@
   }
 
   function renderStatusData(data) {
-    // 电台状态组
     const stats = $('settings-stats');
     if (!data) {
       stats.innerHTML = '<div class="kv-row"><div class="k"><span class="dot off"></span>' +
         '<span class="txt">' + i18n.t('stats.unavailable') + '</span></div></div>';
     } else {
+      if (data.version) appVersion = data.version;
       const s = data;
       const fmt = function (n) { return (n || 0).toLocaleString(); };
-      stats.innerHTML =
-        kvRow(i18n.t('stats.total'), fmt(s.total), 'total') +
+      // 电台总数 = 库内全量（radio-browser）+ 中国电台社区合集；下面四行是抽样池的连通性分布。
+      const libTotal = s.libTotal || 0;
+      const cnTotal = s.cnTotal || 0;
+      const totalAll = s.totalAll || (libTotal + cnTotal);
+      let html =
+        kvRow(i18n.t('stats.total'), fmt(totalAll), 'total') +
+        kvRow(i18n.t('stats.totalLib'), fmt(libTotal), 'total') +
+        kvRow(i18n.t('stats.totalCN'), fmt(cnTotal), 'total') +
+        kvRow(i18n.t('stats.sampled'), fmt(s.total), 'sampled') +
         kvRow(i18n.t('stats.reachable'), fmt(s.reachable), 'ok') +
         kvRow(i18n.t('stats.unstable'), fmt(s.unstable), 'unstable') +
         kvRow(i18n.t('stats.unreachable'), fmt(s.unreachable), 'fail') +
         kvRow(i18n.t('stats.pending'), fmt(s.pending), 'pending');
       if (!s.warmed) {
-        stats.innerHTML += '<div class="kv-row"><div class="k">' +
+        html += '<div class="kv-row"><div class="k">' +
           '<span class="txt" style="color:var(--label-3);font-size:12px">' + i18n.t('stats.warming') + '</span></div></div>';
       }
+      html += '<div class="stat-actions">' +
+        '<button class="stat-btn" id="conn-refresh"><svg width="15" height="15"><use href="#i-refresh"/></svg><span>' + esc(i18n.t('stats.refresh')) + '</span></button>' +
+        '<div class="stat-auto"><span>' + esc(i18n.t('stats.auto')) + '</span>' +
+        '<button class="switch small' + (s.connAuto !== false ? ' on' : '') + '" id="conn-auto" role="switch" aria-checked="' + (s.connAuto !== false ? 'true' : 'false') + '" aria-label="' + esc(i18n.t('stats.auto')) + '"><span class="knob"></span></button></div>' +
+        '</div>';
+      stats.innerHTML = html;
     }
-    // 世界之声中继组
     const relay = $('settings-relay');
     const r = data && data.relay;
     const running = !!(r && (r.mode === 'taken' || r.mode === 'chained'));
@@ -1099,8 +1318,8 @@
         '<div class="proxy-desc">' + esc(i18n.t('relay.switch.desc')) + '</div>' +
         '<button class="switch' + (enabled ? ' on' : '') + '" id="relay-switch" role="switch" aria-checked="' + (enabled ? 'true' : 'false') + '" aria-label="' + esc(i18n.t('relay.switch')) + '"><span class="knob"></span></button>' +
       '</div>' +
-      kvRow(i18n.t('relay.switch'), enabled ? i18n.t('relay.synced') : i18n.t('relay.notsynced'), enabled ? 'live' : 'off') +
-      kvRow(i18n.t('relay.status'),
+      kvRowDot(i18n.t('relay.switch'), enabled ? i18n.t('relay.synced') : i18n.t('relay.notsynced'), enabled ? 'live' : 'off') +
+      kvRowDot(i18n.t('relay.status'),
         running ? i18n.t('relay.status.running') : i18n.t('relay.status.off'),
         running ? 'live' : 'off') +
       kvRow(i18n.t('relay.mode'), i18n.t(modeKey)) +
@@ -1108,24 +1327,23 @@
   }
 
   function renderSettings() {
-    // 电台状态 + 中继（异步拉取，先渲染占位）
     $('settings-stats').innerHTML = '<div class="kv-row"><div class="k">' +
       '<span class="txt" style="color:var(--label-3)">' + i18n.t('stats.warming') + '</span></div></div>';
     $('settings-relay').innerHTML = '';
     api.status().then(renderStatusData);
-    renderProxyCard();
-    api.proxyGet().then(applyProxyState);
-    renderManualSettings();
-    renderSources();
+    renderStationsCard();
 
-    // 数据组：收藏/黑名单/历史计数 + 恢复隐藏分类 + 清空历史
     const favN = store.favorites.list().length;
     const blN = store.blacklist.list().length;
     const histN = store.history.list().length;
     const hiddenN = Object.keys(store.hiddenCats.list()).length;
+    const catFavN = store.catFav.list().length;
+    const catBlackN = store.catBlack.list().length;
     let dataHtml =
       kvRow(i18n.t('data.favCount'), String(favN)) +
+      kvRow(i18n.t('prefs.catfav'), String(catFavN)) +
       kvRow(i18n.t('prefs.blacklist'), String(blN)) +
+      kvRow(i18n.t('prefs.catblack'), String(catBlackN)) +
       kvRow(i18n.t('data.histCount'), String(histN));
     if (hiddenN > 0) {
       dataHtml += '<div class="kv-row action" data-action="restore-hidden" role="button">' +
@@ -1136,81 +1354,185 @@
       '<div class="k"><span class="txt">' + i18n.t('data.clearHistory') + '</span></div></div>';
     $('settings-data').innerHTML = dataHtml;
 
-    // 关于
+    renderProxyCard();
+    api.proxyGet().then(applyProxyState);
+
     $('settings-about').innerHTML =
       '<div class="station"><div class="meta">' +
-      '<div class="name">' + i18n.t('settings.about.desc') + '</div>' +
-      '<div class="info">' + i18n.t('settings.about.version') + ' 0.0.6</div>' +
+      '<div class="name">' + esc(i18n.t('settings.about.desc')) + '</div>' +
+      '<div class="info">' + esc(i18n.t('settings.about.version')) + ' ' + esc(appVersion) + '</div>' +
       '</div></div>';
   }
 
-  /* ---------- 手动添加（设置页） ---------- */
-  function renderManualSettings() {
-    const el = $('settings-manual');
+  /* ---------- 电台管理（手动添加 + 数据源 合并折叠卡） ---------- */
+  const SRC_LS_KEY = 'gr.sources-removed.v1';
+  const STATIONS_OPEN_KEY = 'gr.stations-open.v1';
+  function removedSources() {
+    try { const a = JSON.parse(localStorage.getItem(SRC_LS_KEY) || '[]'); return Array.isArray(a) ? a : []; }
+    catch (e) { return []; }
+  }
+  function saveRemovedSources(list) {
+    try { localStorage.setItem(SRC_LS_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+  function stationsCardOpen() {
+    try { return localStorage.getItem(STATIONS_OPEN_KEY) !== '0'; } catch (e) { return true; }
+  }
+  function setStationsCardOpen(open) {
+    try { localStorage.setItem(STATIONS_OPEN_KEY, open ? '1' : '0'); } catch (e) {}
+  }
+
+  function renderStationsCard() {
+    const el = $('settings-stations');
     if (!el) return;
-    const list = manualStationList();
-    let html = '<div class="manual-desc">' + esc(i18n.t('settings.manual.desc')) + '</div>' +
-      '<div class="manual-form">' +
-        '<input type="text" id="manual-name" class="manual-input" placeholder="' + esc(i18n.t('manual.namePh')) + '" autocomplete="off" />' +
-        '<input type="text" id="manual-url" class="manual-input" placeholder="' + esc(i18n.t('manual.urlPh')) + '" spellcheck="false" autocomplete="off" />' +
-        '<button class="manual-add-btn" id="manual-add-btn">' + esc(i18n.t('manual.addBtn')) + '</button>' +
-      '</div>' +
-      '<div class="manual-msg" id="manual-msg"></div>';
-    if (!list.length) {
-      html += '<div class="manual-empty">' + esc(i18n.t('manual.emptySub')) + '</div>';
-    } else {
-      html += list.map(function (s) {
-        return '<div class="manual-item">' +
-          '<div class="mi-meta"><div class="mi-name">' + esc(s.name) + '</div>' +
-          '<div class="mi-url">' + esc(s.url) + '</div></div>' +
-          '<button class="mi-del" data-action="manual-del" data-uuid="' + esc(s.stationuuid) + '">' + esc(i18n.t('manual.delete')) + '</button>' +
+    const open = stationsCardOpen();
+    let html = '<button class="fold-head" id="stations-fold" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      '<span class="fold-title">' + esc(i18n.t('settings.stations')) + '</span>' +
+      '<span class="fold-chev' + (open ? ' up' : '') + '"></span></button>';
+    if (open) {
+      // 顺序：先「电台数据源」，再「手动添加电台」
+      html += '<div class="fold-section"><div class="sub-title">' + esc(i18n.t('settings.sources')) + '</div>' +
+        '<div class="manual-desc">' + esc(i18n.t('settings.sources.desc')) + '</div>' +
+        '<div class="sources-list"><div class="kv-row"><div class="k"><span class="txt">…</span></div></div></div>' +
+        '<div class="sources-actions"><button class="stat-btn" id="sources-restore"><svg width="15" height="15"><use href="#i-refresh"/></svg><span>' + esc(i18n.t('sources.restore')) + '</span></button></div>' +
         '</div>';
-      }).join('');
+      html += '<div class="fold-section"><div class="sub-title">' + esc(i18n.t('settings.manual')) + '</div>';
+      const list = manualStationList();
+      html += '<div class="manual-desc">' + esc(i18n.t('settings.manual.desc')) + '</div>' +
+        '<div class="manual-form">' +
+          '<div class="manual-fields">' +
+            '<input type="text" id="manual-name" class="manual-input" placeholder="' + esc(i18n.t('manual.namePh')) + '" autocomplete="off" />' +
+            '<input type="text" id="manual-url" class="manual-input" placeholder="' + esc(i18n.t('manual.urlPh')) + '" spellcheck="false" autocomplete="off" />' +
+          '</div>' +
+          '<button class="manual-add-btn" id="manual-add-btn">' + esc(i18n.t('manual.addBtn')) + '</button>' +
+        '</div>' +
+        '<div class="manual-msg" id="manual-msg"></div>';
+      if (list.length) {
+        html += list.map(function (s) {
+          return '<div class="manual-item">' +
+            '<div class="mi-meta"><div class="mi-name">' + esc(s.name) + '</div>' +
+            '<div class="mi-url">' + esc(s.url) + '</div></div>' +
+            '<button class="mi-del" data-action="manual-del" data-uuid="' + esc(s.stationuuid) + '">' + esc(i18n.t('manual.delete')) + '</button>' +
+          '</div>';
+        }).join('');
+      }
+      html += '</div>';
     }
     el.innerHTML = html;
+
+    $('stations-fold').addEventListener('click', function () {
+      setStationsCardOpen(!stationsCardOpen());
+      renderStationsCard();
+    });
+    if (!open) return;
 
     const btn = $('manual-add-btn');
     if (btn) btn.addEventListener('click', function () {
       const name = ($('manual-name').value || '').trim();
       const url = ($('manual-url').value || '').trim();
       const msg = $('manual-msg');
-      const fail = function (key) {
-        msg.textContent = i18n.t(key);
-        msg.className = 'manual-msg err';
-      };
+      const fail = function (key) { msg.textContent = i18n.t(key); msg.className = 'manual-msg err'; };
       if (!name) { fail('manual.invalidName'); return; }
       if (!/^https?:\/\/.+/i.test(url)) { fail('manual.invalidUrl'); return; }
       if (!store.manual.add(store.manual.make(name, url))) { fail('manual.duplicate'); return; }
       msg.textContent = i18n.t('manual.added');
       msg.className = 'manual-msg ok';
-      $('manual-name').value = ''; $('manual-url').value = '';
-      renderManualSettings();
+      renderStationsCard();
       renderHome();
     });
+    const restore = $('sources-restore');
+    if (restore) restore.addEventListener('click', function () {
+      saveRemovedSources([]);
+      renderSources();
+      flashSourcesMsg(i18n.t('sources.restored'));
+    });
+    renderSources();
   }
 
-  /* ---------- 电台数据源（设置页） ---------- */
+  function flashSourcesMsg(text) {
+    const box = $('settings-stations');
+    if (!box) return;
+    const sec = box.querySelector('.fold-section:first-child');
+    if (!sec) return;
+    let msg = sec.querySelector('.sources-msg');
+    if (!msg) { msg = document.createElement('div'); msg.className = 'sources-msg'; sec.appendChild(msg); }
+    msg.textContent = text;
+    clearTimeout(msg._t);
+    msg._t = setTimeout(function () { if (msg) msg.textContent = ''; }, 2500);
+  }
+
   function renderSources() {
-    const el = $('settings-sources');
-    if (!el) return;
-    el.innerHTML = '<div class="manual-desc">' + esc(i18n.t('settings.sources.desc')) + '</div>' +
-      '<div class="sources-list"></div>';
-    api.sources().then(function (list) {
-      const box = el.querySelector('.sources-list');
-      if (!box) return;
-      if (!list || !list.length) {
-        box.innerHTML = '<div class="kv-row"><div class="k"><span class="txt">—</span></div></div>';
+    const box = $('settings-stations');
+    if (!box) return;
+    const removed = removedSources();
+    api.sources().then(function (res) {
+      const box2 = $('settings-stations');
+      if (!box2) return;
+      const target = box2.querySelector('.sources-list');
+      if (!target) return;
+      const list = res && Array.isArray(res.sources) ? res.sources : [];
+      const cnList = res && Array.isArray(res.cnSources) ? res.cnSources : [];
+      if (!list.length && !cnList.length) {
+        target.innerHTML = '<div class="kv-row"><div class="k"><span class="txt">—</span></div></div>';
         return;
       }
-      box.innerHTML = list.map(function (s) {
-        return '<div class="kv-row"><div class="k"><span class="txt mono">' + esc(s) + '</span></div></div>';
-      }).join('');
+      let html = '';
+      if (list.length) {
+        const active = list.filter(function (s) { return removed.indexOf(s) < 0; });
+        if (!active.length) {
+          html += '<div class="kv-row"><div class="k"><span class="txt">' + esc(i18n.t('sources.allRemoved')) + '</span></div></div>';
+        } else {
+          html += active.map(function (s) {
+            return '<div class="kv-row"><div class="k"><span class="txt mono">' + esc(s) + '</span></div>' +
+              '<button class="src-del" data-action="source-del" data-src="' + esc(s) + '" aria-label="' + esc(i18n.t('sources.delete')) + '">✕</button></div>';
+          }).join('');
+        }
+      }
+      // 中国电台社区合集源（只读展示，不提供删除——整包源，禁用会让分组整体消失）
+      if (cnList.length) {
+        html += '<div class="kv-row"><div class="k"><span class="txt" style="opacity:.62">' + esc(i18n.t('sources.cnTitle')) + '</span></div></div>';
+        html += cnList.map(function (s) {
+          return '<div class="kv-row"><div class="k"><span class="txt mono" style="opacity:.85">' + esc(s) + '</span></div></div>';
+        }).join('');
+      }
+      target.innerHTML = html;
     });
   }
 
   /* ---------- 科学加速代理 ---------- */
   const PROXY_LS_KEY = 'gr-proxy-url';
   const proxyState = { enabled: false, url: '', busy: false };
+
+  // 连通性手动刷新 / 自动监测开关
+  let connBusy = false;
+  function refreshConn() {
+    if (connBusy) return;
+    connBusy = true;
+    const btn = $('conn-refresh');
+    if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+    api.connRefresh().then(function () {
+      setTimeout(function () {
+        api.status().then(renderStatusData);
+        connBusy = false;
+        if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+      }, 3500);
+    }).catch(function () {
+      connBusy = false;
+      if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+    });
+  }
+  function toggleConnAuto() {
+    const sw = $('conn-auto');
+    if (!sw) return;
+    const want = sw.getAttribute('aria-checked') !== 'true';
+    sw.classList.toggle('on', want);
+    sw.setAttribute('aria-checked', want ? 'true' : 'false');
+    api.connAutoSet(want).then(function (res) {
+      if (res && typeof res.enabled === 'boolean') {
+        sw.classList.toggle('on', res.enabled);
+        sw.setAttribute('aria-checked', res.enabled ? 'true' : 'false');
+      }
+    }).catch(function () { api.status().then(renderStatusData); });
+  }
 
   // 中继开关（同步到飞牛音乐）
   let relayEnabled = true;
@@ -1402,8 +1724,46 @@
         e.stopPropagation();
         return;
       }
-      // 设置页：中继开关
+      // 收藏页标签卡：双击取消收藏 / 单击延后打开分类（✕ 已去掉，靠手势）
+      const favTapCard = e.target.closest('#catfav-list .fav-card');
+      if (favTapCard) {
+        const fid = favTapCard.getAttribute('data-catid') || '';
+        const nowFav = Date.now();
+        if (fid === lastFavTap.id && nowFav - lastFavTap.at < 320 && lastFavTap.timer) {
+          clearTimeout(lastFavTap.timer);
+          store.catFav.remove(fid);
+          renderPreferences();
+          refreshAllCatCardFav();
+          toastCat(i18n.t('catfav.remove'));
+          lastFavTap = { id: '', at: 0, timer: null };
+          e.stopPropagation();
+          return;
+        }
+        if (lastFavTap.timer) clearTimeout(lastFavTap.timer);
+        const favTimer = setTimeout(function () {
+          openCatCardItem(store.catFav.list().find(function (x) { return x.id === fid; }));
+        }, 320);
+        lastFavTap = { id: fid, at: nowFav, timer: favTimer };
+        e.stopPropagation();
+        return;
+      }
+      // 首页动态分组：点标题折叠/展开卡片
+      const foldHead = e.target.closest('.group-fold-head');
+      if (foldHead) {
+        const gkey = foldHead.getAttribute('data-foldgroup') || '';
+        const nowFolded = !groupFolded(gkey);
+        setGroupFolded(gkey, nowFolded);
+        foldHead.setAttribute('aria-expanded', nowFolded ? 'false' : 'true');
+        const chev = foldHead.querySelector('.group-fold-chev');
+        if (chev) chev.classList.toggle('folded', nowFolded);
+        const grid = $(foldGridId(gkey));
+        if (grid) grid.classList.toggle('folded', nowFolded);
+        return;
+      }
+      // 设置页：中继开关 / 连通性刷新 / 自动监测开关
       if (e.target.closest('#relay-switch')) { toggleRelay(); return; }
+      if (e.target.closest('#conn-refresh')) { refreshConn(); return; }
+      if (e.target.closest('#conn-auto')) { toggleConnAuto(); return; }
       // 电台卡滑动操作（收藏 / 拉黑）
       const sact = e.target.closest('.sact');
       if (sact) {
@@ -1482,12 +1842,37 @@
           searchTag = actionEl.getAttribute('data-tag') || '';
           renderSearchChips(); doSearch(); return;
         }
+        if (action === 'suggest') {
+          const stype = actionEl.getAttribute('data-stype') || '';
+          const sval = actionEl.getAttribute('data-svalue') || '';
+          if (stype === 'tag') searchTag = sval;
+          else if (stype === 'country') searchCountry = sval;
+          $('search-input').value = '';
+          renderSuggest('');
+          renderSearchChips(); doSearch(); return;
+        }
         if (action === 'clear-history') { store.history.clear(); renderHistory(); renderSettings(); return; }
         if (action === 'restore-hidden') { store.hiddenCats.clear(); renderHome(); renderSettings(); return; }
         if (action === 'manual-del') {
           store.manual.remove(actionEl.getAttribute('data-uuid'));
-          renderManualSettings();
+          renderStationsCard();
           renderHome();
+          return;
+        }
+        if (action === 'source-del') {
+          const src = actionEl.getAttribute('data-src');
+          if (!actionEl.classList.contains('armed')) {
+            // 第一次点：变红进入确认态，其它已 armed 的复原
+            document.querySelectorAll('.src-del.armed').forEach(function (b) { b.classList.remove('armed'); });
+            actionEl.classList.add('armed');
+            return;
+          }
+          // 第二次点：真删除
+          const rm = removedSources();
+          if (rm.indexOf(src) < 0) rm.push(src);
+          saveRemovedSources(rm);
+          renderSources();
+          flashSourcesMsg(i18n.t('sources.removed'));
           return;
         }
       }
@@ -1501,6 +1886,7 @@
 
     // 搜索输入（防抖）
     $('search-input').addEventListener('input', function () {
+      renderSuggest(($('search-input').value || '').trim());  // 建议即时跟随输入
       clearTimeout(searchTimer);
       searchTimer = setTimeout(doSearch, 400);
     });
@@ -1715,21 +2101,62 @@
     }
   }
 
-  // 键盘弹出（visualViewport 显著变矮）时隐藏 Dock，避免被顶起
+  // 键盘弹出时把 Dock 钉在物理屏幕底部——永不隐藏、不随键盘上浮。
+  // 判定只用「视口几何」，不用 focusin/focusout：键盘收起时输入框常仍保持焦点，
+  // 靠 focusout 复位会漏 → Dock 永久消失（0.0.31 的坑）。视口高度恢复即自动复位。
+  //   iOS：fixed;bottom:0 跟随 visualViewport 被顶起 → 用 vv.offsetTop 实时 translateY 拉回；
+  //   Android adjustResize：layout viewport 缩小 → 用键盘弹出前的高度做 top 绝对锚定。
+  // 键盘弹出时把 Dock 钉在物理屏幕底部——用「隐形探针」实时测量当前视口底，
+  // 每帧精确补偿，杜绝 0.0.31~33 的隐藏/上浮/收起跳动。
+  // 原理：探针与 dock 同为 position:fixed;bottom:0，跟随视口的方式完全一致。
+  //   dy = 物理屏底(baseBottom) - 当前视口底(探针位置) ；dock transform = translateY(dy)。
+  //   合成位置恒为物理屏底，键盘动画任意帧都不动；收起时探针回到物理底，dy 平滑归零，
+  //   因与探针同帧读取，不会「补偿提前清零、bottom:0 还没恢复」的上跳。
+  // 完全不读 innerHeight / visualViewport 猜测、不改 top/bottom、不做隐藏。
   function bindKeyboardDock() {
     const dock = $('bottom-dock') || $('tab-bar');
     if (!dock) return;
-    const vv = window.visualViewport;
-    if (!vv) return;
+    // Invisible probe is fixed;bottom:0 like the dock; its top = current viewport bottom.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;bottom:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;z-index:-1';
+    (document.body || document.documentElement).appendChild(probe);
+    const probeBottom = function () { return probe.getBoundingClientRect().top; };
+    // Physical screen bottom: calibrated only at init / orientation change; never during KB animation.
+    // Old code kept reassigning baseBottom mid-collapse -> dy step -> dock jumped up.
+    // Calibrate synchronously at bind time (no keyboard yet) = physical screen bottom.
+    let baseBottom = probeBottom();
+    let lastDy = 0;
     let raf = 0;
-    const apply = function () {
+
+    function apply() {
       raf = 0;
-      const kb = vv.height < window.innerHeight * 0.78;
-      dock.classList.toggle('kb-hidden', kb);
-    };
-    vv.addEventListener('resize', function () {
-      if (!raf) raf = requestAnimationFrame(apply);
+      const pb = probeBottom();
+      if (baseBottom === null) { baseBottom = pb; return; }
+      const dy = Math.max(0, baseBottom - pb);
+      if (dy > 0.5) {
+        dock.style.transform = 'translateZ(0) translateY(' + dy + 'px)';
+        lastDy = dy;
+      } else if (lastDy > 0) {
+        // KB fully closed: pb==baseBottom, dock already at physical bottom -> clear, no jump
+        dock.style.transform = '';
+        lastDy = 0;
+      }
+      // Do NOT touch baseBottom here: keeps dy continuous, no bounce on close.
+    }
+    function schedule() { if (!raf) raf = requestAnimationFrame(apply); }
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', schedule);
+      window.visualViewport.addEventListener('scroll', schedule);
+    }
+    window.addEventListener('resize', schedule);
+    window.addEventListener('orientationchange', function () {
+      baseBottom = null; lastDy = 0; dock.style.transform = '';
+      schedule();
     });
+    document.addEventListener('focusin', schedule, true);
+    document.addEventListener('focusout', schedule, true);
+    window.addEventListener('blur', schedule);
   }
 
   // 电台卡片滑动操作：左滑拉黑 / 右滑收藏（露出操作按钮）

@@ -353,7 +353,7 @@ func (r *Relay) warm() {
 			r.ctMu.Unlock()
 		}
 	}
-	if len(stations) > 0 {
+	if len(stations) > 0 && r.ConnAuto() {
 		r.conn.prewarm(stations)
 	}
 	r.writeStatus()

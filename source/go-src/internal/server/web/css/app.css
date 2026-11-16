@@ -198,6 +198,22 @@ img { display: block; }
   overflow: hidden;
 }
 
+/* 首页动态分组：点标题折叠/展开（改动3） */
+.group-fold-head {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; padding: 0 8px 8px; border: none; background: none;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.group-fold-head .group-title { margin: 0; }
+.group-fold-chev {
+  width: 8px; height: 8px; margin-right: 4px;
+  border-right: 2px solid var(--label-3); border-bottom: 2px solid var(--label-3);
+  transform: rotate(45deg); transition: transform 0.2s var(--ease-spring);
+}
+.group-fold-chev.folded { transform: rotate(-45deg); }
+.cat-grid.folded { display: none; }
+.group-body.folded { display: none; }
+
 /* 卡片（独立圆角卡，如快速操作） */
 .card {
   background: var(--bg-elevated);
@@ -276,6 +292,24 @@ img { display: block; }
 }
 .chip:active { transform: scale(0.94); }
 .chip.active { background: var(--blue); color: #fff; }
+
+/* 搜索补齐预选（改动4）：输入时显示在搜索框下方 */
+.suggest { margin-bottom: 10px; }
+.suggest-label {
+  font-size: 12px; color: var(--label-3);
+  margin: 0 4px 6px; font-weight: 500;
+}
+.suggest-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.suggest-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 12px; border: none; border-radius: var(--radius-pill);
+  background: var(--bg-elevated); color: var(--label);
+  font-size: 13px; font-weight: 500; box-shadow: var(--shadow-card);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s var(--ease-spring);
+}
+.suggest-chip svg { color: var(--blue); }
+.suggest-chip:active { transform: scale(0.94); }
 
 /* ============================================================
    电台卡片
@@ -456,6 +490,18 @@ img { display: block; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* 电台数：小号柔白数字，常规流内排在图标左侧（不再居中遮挡名称与图标） */
+.cat-card .cc-num {
+  flex: 0 0 auto;
+  align-self: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.68);
+  letter-spacing: 0.2px;
+  pointer-events: none;
+  white-space: nowrap;
+}
 /* 分类卡渐变盘（循环取色） */
 .cat-card[data-hue="0"] { background: linear-gradient(135deg, #0a84ff, #5e5ce6); }
 .cat-card[data-hue="1"] { background: linear-gradient(135deg, #30d158, #0a84ff); }
@@ -549,9 +595,10 @@ body.card-reordering .cat-card.is-ghost {
 .manual-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   padding: 0 14px 4px;
 }
+.manual-fields { display: flex; flex-direction: column; gap: 8px; }
 .manual-input {
   padding: 10px 12px;
   font-size: 14px;
@@ -565,8 +612,8 @@ body.card-reordering .cat-card.is-ghost {
 .manual-input:focus { box-shadow: 0 0 0 2px var(--blue); }
 .manual-input::placeholder { color: var(--label-3); }
 .manual-add-btn {
-  align-self: flex-start;
-  padding: 9px 18px;
+  align-self: flex-end;
+  padding: 9px 22px;
   border: none;
   border-radius: 12px;
   background: var(--blue);
@@ -659,16 +706,15 @@ body.card-reordering .cat-card.is-ghost {
   max-width: 640px;
   margin: 0 auto;
   z-index: 30;
+  /* 部分 WebView 下 fixed 元素会跟随 visual viewport 底边（键盘弹出时被顶起）。
+     用 translateZ(0) 建立独立合成层，固定在 layout viewport 底部不动。 */
+  transform: translateZ(0);
+  will-change: transform;
   background: var(--glass-strong);
   backdrop-filter: blur(var(--blur)) saturate(180%);
   -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
   box-shadow: 0 -1px 8px rgba(0, 0, 0, 0.06);
-  transition: transform 0.32s var(--ease-sheet), opacity 0.25s;
-}
-.bottom-dock.kb-hidden {
-  transform: translateY(150%);
-  opacity: 0;
-  pointer-events: none;
+  transition: none; /* 纯钉底：键盘弹出/收起即时到位，无滑回动画 */
 }
 /* 正在播放行：面板内第一行，全宽、无圆角无阴影 */
 .player-bar {
@@ -885,10 +931,13 @@ body.card-reordering .cat-card.is-ghost {
 .kv-row.action { color: var(--red); font-weight: 500; cursor: pointer; }
 .kv-row.action:active { background: var(--fill); }
 .dot {
+  display: inline-block;
   width: 8px; height: 8px; flex: 0 0 auto;
   border-radius: 50%;
   background: var(--label-3);
 }
+/* 状态圆点与相邻文字留出间距（与上方电台状态行一致） */
+.kv-row .v .dot { margin-right: 9px; }
 .dot.ok { background: var(--green); }
 .dot.unstable { background: var(--orange); }
 .dot.fail { background: var(--red); }
@@ -1164,3 +1213,77 @@ body.sheet-open { overflow: hidden !important; touch-action: none; }
 .fav-card.is-catfav .cc-icon-wrap > .cc-heart { display: inline-flex; }
 .fav-card-ban { background: linear-gradient(135deg, #8e8e93, #636366) !important; }
 .fav-card-ban .cc-icon { background: rgba(255,255,255,.20); }
+
+
+/* ===== 0.0.24 设置页整理 ===== */
+/* 电台状态操作条：手动刷新 + 自动监测 */
+.stat-actions {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 11px 14px;
+  border-top: 0.5px solid var(--separator);
+}
+.stat-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border: none; border-radius: 10px;
+  background: var(--fill); color: var(--blue);
+  font-size: 13px; font-weight: 500; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.stat-btn:active { opacity: .65; }
+.stat-btn.busy { opacity: .55; pointer-events: none; }
+.stat-btn.busy svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.stat-auto { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; color: var(--label-2); }
+.switch.small { width: 42px; height: 25px; border-radius: 13px; }
+.switch.small .knob { width: 21px; height: 21px; }
+.switch.small.on .knob { left: 19px; }
+
+/* 中继绿点：呼吸闪动（缓慢，约 2.6s 一个周期） */
+.dot.live, .dot.breath {
+  animation: dot-breathe 2.6s ease-in-out infinite;
+}
+@keyframes dot-breathe {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(52,199,89,.16); opacity: 1; }
+  50%      { box-shadow: 0 0 0 6px rgba(52,199,89,.04); opacity: .55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot.live, .dot.breath { animation: none; }
+}
+
+/* 电台管理折叠卡 */
+.fold-head {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; padding: 13px 14px; border: none;
+  background: transparent; color: var(--label);
+  font-size: 15px; font-weight: 600; text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.fold-head:active { background: var(--fill); }
+.fold-chev {
+  width: 9px; height: 9px; border-right: 2px solid var(--label-3);
+  border-bottom: 2px solid var(--label-3);
+  transform: rotate(45deg); transition: transform .22s var(--ease-out);
+  margin-right: 3px;
+}
+.fold-chev.up { transform: rotate(-135deg); }
+.fold-section { padding: 2px 14px 14px; }
+.fold-section + .fold-section { border-top: 0.5px solid var(--separator); padding-top: 14px; }
+.sub-title {
+  font-size: 13px; font-weight: 600; color: var(--label-2);
+  margin: 2px 0 8px;
+}
+.sources-list .kv-row { padding-left: 0; padding-right: 0; }
+.src-del {
+  flex: 0 0 auto; min-width: 26px; height: 26px; padding: 0 6px; border: none;
+  border-radius: 13px; background: var(--fill); color: var(--label-3);
+  font-size: 12px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  white-space: nowrap; transition: background 0.15s, color 0.15s;
+}
+.src-del .src-del-txt { display: none; font-size: 12px; font-weight: 500; }
+.src-del.armed {
+  background: var(--red); color: #fff;
+}
+.src-del:active { opacity: 0.75; }
+.sources-actions { margin-top: 10px; }
+.sources-msg { margin-top: 8px; font-size: 12px; color: var(--green); min-height: 14px; }

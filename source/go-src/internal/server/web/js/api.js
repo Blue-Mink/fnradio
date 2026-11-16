@@ -171,7 +171,29 @@
         const r = await fetch(BP + '/gr-sources', { method: 'GET', cache: 'no-store', signal: abortTimeout(4000) });
         if (!r.ok) return null;
         const data = await r.json();
-        return (data && Array.isArray(data.sources)) ? data.sources : [];
+        return {
+          sources: (data && Array.isArray(data.sources)) ? data.sources : [],
+          cnSources: (data && Array.isArray(data.cn_sources)) ? data.cn_sources : [],
+        };
+      } catch (e) { return []; }
+    },
+
+    // 中国电台：分组元数据（counts/order）与按组电台列表。失败返回 null/[]（首页隐藏该分组）。
+    cnMeta: async function () {
+      try {
+        const r = await fetch(BP + '/gr-cn?counts=1', { method: 'GET', cache: 'no-store', signal: abortTimeout(5000) });
+        if (!r.ok) return null;
+        const d = await r.json();
+        return (d && d.counts) ? d : null;
+      } catch (e) { return null; }
+    },
+    cnStations: async function (group, limit) {
+      try {
+        const q = 'group=' + encodeURIComponent(group || '') + (limit ? '&limit=' + limit : '');
+        const r = await fetch(BP + '/gr-cn?' + q, { method: 'GET', cache: 'no-store', signal: abortTimeout(15000) });
+        if (!r.ok) return [];
+        const d = await r.json();
+        return Array.isArray(d) ? d : [];
       } catch (e) { return []; }
     },
 
@@ -206,6 +228,27 @@
         const data = await r.json();
         return (data && typeof data === 'object' && !data.error) ? data : null;
       } catch (e) { return null; }
+    },
+
+    // 手动刷新连通性：清空缓存并全量重测（异步，立即返回）。
+    connRefresh: async function () {
+      try {
+        const r = await fetch(BP + '/gr-conn/refresh', { method: 'POST', signal: abortTimeout(6000) });
+        if (!r.ok) return { ok: false };
+        return await r.json();
+      } catch (e) { return { ok: false }; }
+    },
+    // 自动监测开关：GET 查状态，POST 设置。
+    connAutoSet: async function (enabled) {
+      try {
+        const r = await fetch(BP + '/gr-conn/auto', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: !!enabled }),
+          signal: abortTimeout(6000),
+        });
+        return await r.json();
+      } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
     },
 
     // 科学加速代理：查询 / 配置 / 测试（失败返回 {ok:false,error}）。

@@ -6,6 +6,7 @@
 
   const audio = new Audio();
   audio.preload = 'none';
+  let hls = null;   // hls.js 实例（m3u8 流用，切换电台时销毁）
 
   const state = {
     current: null,     // 当前电台（RadioStation）
@@ -50,6 +51,27 @@
     state.playing = false;
     emit();
 
+    // HLS（m3u8）：Safari 原生支持；其它浏览器用 hls.js（MIME 判定更可靠）
+    const isHls = /\.m3u8(\?|$)/i.test(url) && !(audio.canPlayType('application/vnd.apple.mpegurl'));
+    if (isHls && typeof Hls !== 'undefined' && Hls.isSupported()) {
+      if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+      hls = new Hls({ lowLatencyMode: false, enableWorker: true });
+      hls.loadSource(url);
+      hls.attachMedia(audio);
+      hls.on(Hls.Events.ERROR, function (evt, data) {
+        if (data && data.fatal) {
+          try { hls.destroy(); } catch (e) {}
+          hls = null;
+          state.loading = false;
+          state.error = true;
+          emit();
+        }
+      });
+      const p2 = audio.play();
+      if (p2 && p2.catch) { p2.catch(function () { state.loading = false; state.error = true; emit(); }); }
+      return;
+    }
+    if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     audio.src = url;
     audio.load();
     const p = audio.play();

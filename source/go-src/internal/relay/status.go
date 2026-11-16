@@ -42,6 +42,16 @@ func (c *connTrack) init() {
 	}
 }
 
+// reset 清空全部连通性缓存（手动刷新用），下一轮 prewarm 会全量重测。
+func (c *connTrack) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ok = map[string]time.Time{}
+	c.fail = map[string]time.Time{}
+	c.history = map[string][]connEvent{}
+	c.warmed = false
+}
+
 func (c *connTrack) record(host string, ok bool) {
 	if host == "" {
 		return
@@ -151,39 +161,48 @@ func (c *connTrack) prewarm(stations []map[string]any) {
 	c.mu.Unlock()
 }
 
-// stats 四级连通性统计。
+// AppVersion 应用版本（与 manifest 保持一致，升版时同步修改）。
+const AppVersion = "0.0.26"
+
+// stats 连通性统计：五项统一按「电台」口径，四类相加恒等于 total。
+// 每个电台按其流主机（host）的缓存结论归类；同一 host 的多个电台同状态。
 func (r *Relay) connStats() map[string]any {
 	r.hotMu.Lock()
 	stations := r.hotList
 	r.hotMu.Unlock()
 	total := len(stations)
-	okN, failN, unstableN := 0, 0, 0
-	seen := map[string]bool{}
+	okN, failN, unstableN, pendingN := 0, 0, 0, 0
 	for _, st := range stations {
 		host := core.StreamHost(core.StationStreamURL(st))
-		if host == "" || seen[host] {
-			continue
-		}
-		seen[host] = true
 		switch {
-		case r.conn.isFail(host) && r.conn.isUnstable(host):
+		case host != "" && r.conn.isFail(host) && r.conn.isUnstable(host):
 			unstableN++
-		case r.conn.isOK(host):
+		case host != "" && r.conn.isOK(host):
 			okN++
-		case r.conn.isFail(host):
+		case host != "" && r.conn.isFail(host):
 			failN++
+		default:
+			pendingN++
 		}
-	}
-	pending := total - okN - failN - unstableN
-	if pending < 0 {
-		pending = 0
 	}
 	r.conn.mu.Lock()
 	warmed := r.conn.warmed
 	r.conn.mu.Unlock()
+	// 口径说明：
+	//   total        = 本机抽样池（topvote/1000）长度 → 连通性检测的实际样本
+	//   libTotal     = radio-browser 库内全量台数（/json/stats）→ 「电台总数」的权威值
+	//   cnTotal      = 中国电台社区合集台数（czyt + dazui）
+	//   totalAll     = 库内全量 + 中国电台（应用可提供的电台总量）
+	libTotal := 0
+	if s := core.LibraryStats(); s != nil {
+		libTotal = core.AsInt(s["stations"])
+	}
+	cnTotal := len(core.CNStations())
+	totalAll := libTotal + cnTotal
 	return map[string]any{
 		"total": total, "reachable": okN, "unreachable": failN, "unstable": unstableN,
-		"pending": pending, "warmed": warmed,
+		"pending": pendingN, "warmed": warmed, "version": AppVersion,
+		"libTotal": libTotal, "cnTotal": cnTotal, "totalAll": totalAll,
 	}
 }
 
@@ -303,6 +322,8 @@ func (r *Relay) StatusSnapshot() map[string]any {
 	snap := r.connStats()
 	snap["service"] = "fnradio"
 	snap["status"] = "ok"
+	snap["version"] = AppVersion
+	snap["connAuto"] = r.ConnAuto()
 	snap["relay"] = r.relayTopology()
 	return snap
 }
@@ -322,4 +343,75 @@ func (r *Relay) writeStatus() {
 	}
 	data, _ := json.Marshal(r.StatusSnapshot())
 	_ = os.WriteFile(r.statusPath, data, 0o644)
+}
+
+
+/* ---------- 连通性自动监测 / 手动刷新 ---------- */
+
+// initConnAuto 启动时读取自动监测开关（默认开）。持久化在 <DataDir>/conn-auto.conf。
+func (r *Relay) initConnAuto() {
+	r.connAutoMu.Lock()
+	defer r.connAutoMu.Unlock()
+	if r.opts.DataDir != "" {
+		r.connAutoFile = r.opts.DataDir + "/conn-auto.conf"
+	}
+	r.connAuto = true
+	if r.connAutoFile == "" {
+		return
+	}
+	data, err := os.ReadFile(r.connAutoFile)
+	if err != nil {
+		return
+	}
+	r.connAuto = strings.TrimSpace(string(data)) != "0"
+}
+
+// ConnAuto 返回自动监测是否开启。
+func (r *Relay) ConnAuto() bool {
+	r.connAutoMu.Lock()
+	defer r.connAutoMu.Unlock()
+	return r.connAuto
+}
+
+// SetConnAuto 开关自动监测并持久化。关闭时不清空已有缓存。
+func (r *Relay) SetConnAuto(enabled bool) error {
+	r.connAutoMu.Lock()
+	r.connAuto = enabled
+	file := r.connAutoFile
+	r.connAutoMu.Unlock()
+	if file != "" {
+		val := "1"
+		if !enabled {
+			val = "0"
+		}
+		_ = os.WriteFile(file, []byte(val), 0o600)
+	}
+	if enabled {
+		go r.RefreshConn()
+	}
+	r.writeStatus()
+	return nil
+}
+
+// RefreshConn 手动刷新：清空连通性缓存，立即对热门电台全量重测并落盘。
+func (r *Relay) RefreshConn() {
+	r.hotMu.Lock()
+	stations := append([]map[string]any(nil), r.hotList...)
+	r.hotMu.Unlock()
+	r.conn.reset()
+	if len(stations) > 0 {
+		r.conn.prewarm(stations)
+	}
+	r.writeStatus()
+}
+
+// connLoop 自动监测：每 10 分钟重测一次（仅自动开关打开时）。
+func (r *Relay) connLoop() {
+	for {
+		time.Sleep(10 * time.Minute)
+		if !r.ConnAuto() {
+			continue
+		}
+		r.RefreshConn()
+	}
 }

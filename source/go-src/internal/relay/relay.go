@@ -104,7 +104,10 @@ type Relay struct {
 	langStationsTS map[string]time.Time
 
 	// 连通性
-	conn connTrack
+	conn        connTrack
+	connAuto    bool
+	connAutoMu  sync.Mutex
+	connAutoFile string
 
 	statusPath string
 
@@ -153,6 +156,7 @@ func New(opts Options) *Relay {
 	}
 	if opts.DataDir != "" {
 		r.statusPath = opts.DataDir + "/relay-status.json"
+		r.initConnAuto()
 	}
 	if opts.StreamProxy != "" {
 		if client, err := buildProxyClient(opts.StreamProxy); err == nil {
@@ -189,10 +193,11 @@ func (r *Relay) Run() error {
 		log.Printf("relay: disabled at startup, skipping takeover")
 	}
 
-	// 后台预热 + 状态落盘 + 自愈
+	// 后台预热 + 状态落盘 + 自愈 + 连通性自动监测
 	go r.warm()
 	go r.statusLoop()
 	go r.selfHealLoop()
+	go r.connLoop()
 
 	// 用可替换 listener 的循环：self-heal rebind 关闭旧 listener 后，Serve 返回，
 	// 循环重新拿新 listener 继续服务。

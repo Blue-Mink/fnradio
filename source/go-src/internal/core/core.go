@@ -36,6 +36,15 @@ var RadioSources = []string{
 	"all.api.radio-browser.info",
 }
 
+// CNSourceList 中国电台社区合集源清单（设置页只读展示；与 radio-browser 镜像不同，
+// 这些是整包聚合源，禁用会让「中国电台」分组整体消失，故不提供删除）。
+func CNSourceList() []string {
+	return []string{
+		"https://" + cnSourceGist,
+		"https://" + cnSourceM3U,
+	}
+}
+
 var ipv4Cache sync.Map // host -> string
 
 func ipv4(host string) string {
@@ -120,6 +129,53 @@ func radioGet(path string, params url.Values) []map[string]any {
 	return nil
 }
 
+// radioGetObj 拉取 JSON 对象型响应（如 /json/stats）。radioGet 只认数组。
+func radioGetObj(path string) map[string]any {
+	for _, host := range RadioHosts {
+		ip := ipv4(host)
+		if ip == "" {
+			continue
+		}
+		throttle()
+		req, err := http.NewRequest("GET", "http://"+ip+path, nil)
+		if err != nil {
+			continue
+		}
+		req.Host = host
+		req.Header.Set("User-Agent", "fnradio/1.0")
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			continue
+		}
+		var obj map[string]any
+		if json.Unmarshal(body, &obj) == nil {
+			return obj
+		}
+	}
+	return nil
+}
+
+// LibraryStats 返回 radio-browser 库级统计（全库台数/标签数等）。
+// 与本机缓存的抽样列表无关，用作「电台总数」的权威口径。
+func LibraryStats() map[string]any {
+	obj := radioGetObj("/json/stats")
+	if obj == nil {
+		return nil
+	}
+	out := map[string]any{}
+	for _, k := range []string{"stations", "stations_broken", "tags", "languages", "countries"} {
+		if v, ok := obj[k]; ok {
+			out[k] = AsInt(v)
+		}
+	}
+	return out
+}
+
 // fetchStations 拉取含 stationuuid 的电台列表。
 func fetchStations(path string, params url.Values) []map[string]any {
 	var out []map[string]any
@@ -156,12 +212,59 @@ func asInt(v any) int {
 // AsInt 导出整数取值。
 func AsInt(v any) int { return asInt(v) }
 
-// HotStations 热门电台（topvote，按投票降序）。
+// HotStations 热门电台。topvote/N 在 N>=500 时服务端要 8~12s 且常被超时截断，
+// 导致热门池为空、首屏很慢。改为 search(order=votes) 并发分页，每页 200，
+// 5 页并行拉取后按 votes 归并，既保住 1000 台又把耗时压到单页水平(~3s)。
 func HotStations(limit int) []map[string]any {
 	if limit <= 0 {
 		return nil
 	}
-	return fetchStations("/json/stations/topvote/"+strconv.Itoa(limit), nil)
+	const page = 200
+	if limit <= page {
+		return fetchStations("/json/stations/topvote/"+strconv.Itoa(limit), nil)
+	}
+	pages := (limit + page - 1) / page
+	results := make([][]map[string]any, pages)
+	var wg sync.WaitGroup
+	for i := 0; i < pages; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			off := idx * page
+			n := page
+			if remain := limit - off; remain < n {
+				n = remain
+			}
+			v := url.Values{
+				"order":      {"votes"},
+				"reverse":    {"true"},
+				"hidebroken": {"true"},
+				"limit":      {strconv.Itoa(n)},
+				"offset":     {strconv.Itoa(off)},
+			}
+			results[idx] = fetchStations("/json/stations/search", v)
+		}(i)
+	}
+	wg.Wait()
+	var out []map[string]any
+	seen := map[string]bool{}
+	for _, part := range results {
+		for _, st := range part {
+			uuid := asStr(st["stationuuid"])
+			if uuid == "" || seen[uuid] {
+				continue
+			}
+			seen[uuid] = true
+			out = append(out, st)
+			if len(out) >= limit {
+				break
+			}
+		}
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
 }
 
 // CountryStations 按国家码拉电台。
