@@ -2,6 +2,9 @@
 (function () {
   'use strict';
 
+  /* 无台标默认占位图：与飞牛音乐侧同源的广播塔 PNG（后端 /gr-default-cover.png = cover.DefaultCoverPNG()） */
+  function defaultCoverUrl() { return (window.api && window.api.defaultCoverUrl) || '/gr-default-cover.png'; }
+
   /* ---------- 状态 ---------- */
   let currentView = 'home';
   const stationsCache = {};        // uuid -> station（点击时反查完整对象）
@@ -52,8 +55,8 @@
 
   // 封面：有 favicon 渲染 img（失败回退首字母占位），无 favicon 直接占位
   function coverHtml(station) {
-    const ch = (station.name || '?').trim().charAt(0).toUpperCase() || '♪';
-    const ph = '<span class="ph">' + esc(ch) + '</span>';
+    // 无台标时统一默认占位图（广播塔 SVG；飞牛音乐侧同一图标由后端 tower.png 提供）
+    const ph = '<span class="ph"><img src="' + defaultCoverUrl() + '" alt="" onerror="this.remove()"></span>';
     const url = coverUrl(station);
     if (!url) return ph;
     return ph + '<img src="' + esc(url) + '" alt="" loading="lazy" onerror="this.remove()">';
@@ -453,7 +456,12 @@
   // 彩色图标在渐变彩卡上看不清，统一改 white/currentColor；剥离 width/height 交给 CSS。
   function catIcon(svg) {
     if (!svg) return '<svg width="18" height="18"><use href="#i-music"/></svg>';
-    svg = svg.replace(/(stroke|fill)="#[0-9a-fA-F]{3,8}"/g, '$1="currentColor"');
+    // 年代/语言徽章图标自带彩色圆底+白字：不做 currentColor 染色，否则白圆白字糊成一片。
+    // 只做尺寸/class 归一化，保留原始 fill/stroke 颜色。
+    var isBadge = /<text\b/i.test(svg);
+    if (!isBadge) {
+      svg = svg.replace(/(stroke|fill)="#[0-9a-fA-F]{3,8}"/g, '$1="currentColor"');
+    }
     return svg.replace(/<svg([^>]*)>/i, function (m, attrs) {
       return '<svg' + attrs.replace(/\s*(width|height)="[^"]*"/gi, '') + ' class="cc-svg">';
     });
@@ -589,8 +597,9 @@
     }));
 
     setHomeGroup('home-languages', renderCatGroup('languages', homeCats.languages || [], function (c) {
+      var globe = '<svg width="18" height="18"><use href="#i-globe"/></svg>';
       return { action: 'cat', type: 'language', key: c.name, name: catLabel(c.name, c.label), handle: true,
-        num: countSub(c.count), iconSvg: '<svg width="18" height="18"><use href="#i-globe"/></svg>',
+        num: countSub(c.count), iconSvg: c.icon ? catIcon(c.icon) : globe,
         data: { lang: c.name, label: c.name } };
     }));
 
@@ -653,9 +662,12 @@
     const groups = fixed.concat(provinces, tail);
     return groups.map(function (g) {
       const zh = g === '精选' ? i18n.t('cn.featured') : g;
+      const iconSvg = (cnMeta.icons && cnMeta.icons[g])
+        ? catIcon(cnMeta.icons[g])
+        : '<svg width="18" height="18"><use href="#i-globe"/></svg>';
       return { action: 'cat', type: 'cn', key: g, name: zh, handle: true,
         num: countSub(counts[g]),
-        iconSvg: '<svg width="18" height="18"><use href="#i-globe"/></svg>',
+        iconSvg: iconSvg,
         data: { cnGroup: g } };
     });
   }
@@ -1250,7 +1262,7 @@
   }
 
   /* ---------- Settings ---------- */
-  let appVersion = '0.0.39';   // 由 /gr-status 返回的 version 覆盖
+  let appVersion = '0.0.43';   // 由 /gr-status 返回的 version 覆盖
 
   function kvRow(k, v, dot, cls) {
     const dotHtml = dot ? '<span class="dot ' + esc(dot) + '"></span>' : '';
@@ -1897,6 +1909,13 @@
       const cur = store.theme.get();
       store.theme.set(order[(order.indexOf(cur) + 1) % order.length]);
       updateThemeIcon();
+    });
+    // 手动刷新页面（重载当前页，重新拉取列表/状态）
+    $('btn-refresh').addEventListener('click', function () {
+      var b = this;
+      if (b.classList.contains('spinning')) return;
+      b.classList.add('spinning');
+      setTimeout(function () { location.reload(); }, 420);
     });
     $('btn-lang').addEventListener('click', function () {
       store.lang.set(i18n.lang() === 'zh' ? 'en' : 'zh');

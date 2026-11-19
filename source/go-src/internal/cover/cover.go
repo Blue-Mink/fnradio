@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/png"
+	"strings"
 	"sync"
 
 	"github.com/Blue-Mink/gosvg"
@@ -29,22 +30,30 @@ var towerPNG []byte
 var tagIconsJSON []byte
 
 var (
-	tagIcons    map[string]string
-	tagFallback string
-	loadOnce    sync.Once
+	tagIcons      map[string]string
+	languageIcons map[string]string
+	cnGroupIcons  map[string]string
+	tagFallback   string
+	loadOnce      sync.Once
 )
 
 func loadTags() {
 	loadOnce.Do(func() {
 		var data struct {
-			Fallback string            `json:"fallback"`
-			Icons    map[string]string `json:"icons"`
+			Fallback      string            `json:"fallback"`
+			Icons         map[string]string `json:"icons"`
+			LanguageIcons map[string]string `json:"language_icons"`
+			CNGroupIcons  map[string]string `json:"cn_group_icons"`
 		}
 		if json.Unmarshal(tagIconsJSON, &data) == nil {
 			tagIcons = data.Icons
 			tagFallback = data.Fallback
+			languageIcons = data.LanguageIcons
+			cnGroupIcons = data.CNGroupIcons
 		} else {
 			tagIcons = map[string]string{}
+			languageIcons = map[string]string{}
+			cnGroupIcons = map[string]string{}
 		}
 	})
 }
@@ -111,6 +120,32 @@ func TagIcon(tag string) string {
 	return svg
 }
 
+// LanguageIcon 返回语言分类的 SVG 图标源（按语言名取，未匹配回退地球图标）。
+func LanguageIcon(language string) string {
+	loadTags()
+	key := strings.ToLower(strings.TrimSpace(language))
+	if svg, ok := languageIcons[key]; ok && svg != "" {
+		return svg
+	}
+	if svg, ok := tagIcons["world"]; ok && svg != "" {
+		return svg
+	}
+	return tagFallback
+}
+
+// CNGroupIcon 返回中国电台分组的 SVG 图标源（真实台标元素/拼音徽章，未匹配回退地球）。
+func CNGroupIcon(name string) string {
+	loadTags()
+	key := strings.TrimSpace(name)
+	if svg, ok := cnGroupIcons[key]; ok && svg != "" {
+		return svg
+	}
+	if svg, ok := tagIcons["world"]; ok && svg != "" {
+		return svg
+	}
+	return tagFallback
+}
+
 // TagCoverPNG 标签分类歌单封面（SVG 懒渲染 + 缓存）。
 var tagCache sync.Map // tag -> []byte
 
@@ -135,6 +170,25 @@ func TagCoverPNG(tag string) []byte {
 }
 
 // RenderFlagSVG circle-flags SVG → size×size PNG（透明底圆形国旗）。
+// LanguageCoverPNG 语言歌单封面（SVG 懒渲染 + 缓存，与世界之声语言卡同源）。
+var langCache sync.Map // language -> []byte
+
+func LanguageCoverPNG(language string) []byte {
+	if v, ok := langCache.Load(language); ok {
+		return v.([]byte)
+	}
+	svg := LanguageIcon(language)
+	var out []byte
+	if img, err := gosvg.Render([]byte(svg), size); err == nil && img != nil {
+		out = pasteCentered(img, iconRatio)
+	}
+	if len(out) == 0 {
+		out = DefaultCoverPNG()
+	}
+	langCache.Store(language, out)
+	return out
+}
+
 func RenderFlagSVG(svg []byte) []byte {
 	return renderSVG(svg)
 }

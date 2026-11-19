@@ -12,7 +12,7 @@ import (
 
 func main() {
 	var (
-		webAddr        = flag.String("web", ":32678", "web listen address (frontend + /rb + /imgproxy)")
+		webAddr        = flag.String("web", ":32610", "web listen address (frontend + /rb + /imgproxy)")
 		relaySocket    = flag.String("relay-socket", "/var/run/trim_music.socket", "music relay unix socket (takeover target)")
 		upstreamSock   = flag.String("upstream-socket", "/var/run/trim_music_upstream.socket", "official music upstream socket")
 		chainSock      = flag.String("chain-socket", "/var/run/fnradio_upstream.socket", "chain upstream socket (fnmusic-ext)")

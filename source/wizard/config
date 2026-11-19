@@ -6,7 +6,7 @@
         "type": "text",
         "field": "wizard_access_port",
         "label": "访问端口",
-        "initValue": "32678",
+        "initValue": "32610",
         "rules": [
           {
             "required": true,
@@ -17,7 +17,7 @@
             "message": "端口号必须为 1-65535 之间的数字"
           }
         ],
-        "helpText": "设置外部访问端口（默认 32678）。保存后立即生效，桌面图标与「打开」入口会自动同步到新端口。"
+        "helpText": "设置外部访问端口（默认 32610）。保存后立即生效，桌面图标与「打开」入口会自动同步到新端口。"
       },
       {
         "type": "text",

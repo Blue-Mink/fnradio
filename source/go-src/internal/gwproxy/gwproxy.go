@@ -26,8 +26,8 @@ func New(prefix, targetWeb string) *Proxy {
 	target, _ := url.Parse("http://" + targetWeb)
 	p := &Proxy{prefix: strings.TrimRight(prefix, "/"), target: target}
 	rp := httputil.NewSingleHostReverseProxy(target)
-	// 网关 sidecar 转发的是本地回环 web 服务（:32678），必须直连、绝不走系统代理
-	//（dog-dev 系统代理会设 HTTP_PROXY=127.0.0.1:37710，目标 ":32678" 空 host 会被代理劫持）。
+	// 网关 sidecar 转发的是本地回环 web 服务（:32610），必须直连、绝不走系统代理
+	//（dog-dev 系统代理会设 HTTP_PROXY=127.0.0.1:37710，目标 ":32610" 空 host 会被代理劫持）。
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
 	rp.Transport = tr

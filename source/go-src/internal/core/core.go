@@ -42,10 +42,10 @@ var RadioSources = []string{
 // 不暴露 github 仓库文件路径（那只是项目链接，不是接口）。
 func CNSourceList() []string {
 	return []string{
-		"czyt 国内电台 JSON 接口 — gist.githubusercontent.com",
-		"dazui 广播台表接口 — raw.githubusercontent.com",
-		"radio-browser 中国台接口 — de1.api.radio-browser.info",
-		"iptv-org 中文台表接口 — iptv-org.github.io",
+		"gist.githubusercontent.com/czyt/e1b1e45842ac69bda2c5ac8245c910b7/raw",
+		"raw.githubusercontent.com/imDazui/Tvlist-awesome-m3u-m3u8/master/m3u/广播电台202506.m3u",
+		"de1.api.radio-browser.info（radio-browser 中文台接口）",
+		"iptv-org.github.io/iptv/languages/zho.m3u",
 	}
 }
 

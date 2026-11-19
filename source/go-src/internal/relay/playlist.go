@@ -99,7 +99,7 @@ var tagGroupZh = map[string]string{
 	"religious": "宗教", "world": "世界音乐", "african music": "非洲音乐",
 	"acoustic": "原声", "active rock": "硬摇滚",
 	"adult album alternative": "成人另类",
-	"electronic": "电子", "edm": "电子舞曲", "house": "浩室",
+	"electronic":              "电子", "edm": "电子舞曲", "house": "浩室",
 	"techno": "科技舞曲", "trance": "迷幻", "dubstep": "回响贝斯",
 	"drum and bass": "鼓打贝斯", "electro": "电音",
 	"synthpop": "合成器流行", "ai music": "AI 音乐",
@@ -218,6 +218,7 @@ func (r *Relay) HomeCategories() map[string]any {
 		languages = append(languages, map[string]any{
 			"name": name, "label": core.LanguageLabel(name),
 			"count": core.AsInt(l["stationcount"]),
+			"icon":  cover.LanguageIcon(name),
 		})
 	}
 
@@ -261,14 +262,51 @@ func (r *Relay) countryPlaylistVO(cc string) map[string]any {
 }
 
 // virtualPlaylistVOs 全部虚拟歌单卡片。
+// decadePlaylistVO / languagePlaylistVO 年代、语言虚拟歌单卡片（飞牛音乐侧与世界之声首页一致）。
+func decadePlaylistVO(name string, count int) map[string]any {
+	return playlistVO(TagGUIDPrefix+name, VirtualPlaylistName+" · "+decadeZh(name), count, TagCoverID+"-"+name)
+}
+func languagePlaylistVO(name string, count int) map[string]any {
+	return playlistVO(LanguageGUIDPrefix+name, VirtualPlaylistName+" · "+core.LanguageLabel(name), count, LanguageCoverID+"-"+name)
+}
+
 func (r *Relay) virtualPlaylistVOs() []map[string]any {
 	vos := []map[string]any{r.virtualPlaylistVO()}
+	// 与世界之声首页分组一致：用 tagGroups 全量标签建歌单，不再受 r.tags(TagTopN=24) 截断。
+	seen := map[string]bool{}
+	for _, grp := range tagGroups {
+		for _, tag := range grp.Names {
+			k := strings.ToLower(strings.TrimSpace(tag))
+			if tag == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			vos = append(vos, r.tagPlaylistVO(tag))
+		}
+	}
+	// 补上 r.tags 里不在 tagGroups 白名单的标签（如年度新标签），避免遗漏
 	for _, t := range r.tags {
 		tag := strings.TrimSpace(core.AsStr(t["name"]))
-		if tag == "" {
+		k := strings.ToLower(tag)
+		if tag == "" || seen[k] {
 			continue
 		}
+		seen[k] = true
 		vos = append(vos, r.tagPlaylistVO(tag))
+	}
+	for _, d := range r.getDecades() {
+		name := strings.TrimSpace(core.AsStr(d["name"]))
+		if name == "" {
+			continue
+		}
+		vos = append(vos, decadePlaylistVO(name, core.AsInt(d["stationcount"])))
+	}
+	for _, l := range r.getLanguages() {
+		name := strings.TrimSpace(core.AsStr(l["name"]))
+		if name == "" {
+			continue
+		}
+		vos = append(vos, languagePlaylistVO(name, core.AsInt(l["stationcount"])))
 	}
 	for _, c := range r.countries {
 		cc := strings.TrimSpace(core.AsStr(c["iso_3166_1"]))
@@ -360,6 +398,9 @@ func (r *Relay) handlePlaylistDetail(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case guid == VirtualPlaylistGUID:
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "", "data": r.virtualPlaylistVO()})
+	case strings.HasPrefix(guid, LanguageGUIDPrefix):
+		lang := strings.TrimPrefix(guid, LanguageGUIDPrefix)
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "", "data": languagePlaylistVO(lang, 0)})
 	case strings.HasPrefix(guid, TagGUIDPrefix):
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "", "data": r.tagPlaylistVO(strings.TrimPrefix(guid, TagGUIDPrefix))})
 	case strings.HasPrefix(guid, CountryGUIDPrefix):
@@ -377,6 +418,8 @@ func (r *Relay) handlePlaylistDetailList(w http.ResponseWriter, req *http.Reques
 	switch {
 	case guid == VirtualPlaylistGUID:
 		stations = r.getRadioStations()
+	case strings.HasPrefix(guid, LanguageGUIDPrefix):
+		stations = r.getLanguageStations(strings.TrimPrefix(guid, LanguageGUIDPrefix))
 	case strings.HasPrefix(guid, TagGUIDPrefix):
 		stations = r.getTagStations(strings.TrimPrefix(guid, TagGUIDPrefix))
 	case strings.HasPrefix(guid, CountryGUIDPrefix):

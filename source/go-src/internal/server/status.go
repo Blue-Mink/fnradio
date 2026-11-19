@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/Blue-Mink/fnradio/internal/core"
+	"github.com/Blue-Mink/fnradio/internal/cover"
 )
 
 // handleStatus 返回中继状态（/gr-status）。
@@ -95,16 +96,24 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCN 中国电台分组（/gr-cn）：
-//   GET ?group=<name>&limit=N  → 指定组的电台数组（radio-browser station 形态）
-//   GET ?counts=1              → {counts:{组名:台数}, order:[组名顺序]}
+//
+//	GET ?group=<name>&limit=N  → 指定组的电台数组（radio-browser station 形态）
+//	GET ?counts=1              → {counts:{组名:台数}, order:[组名顺序]}
 func (s *Server) handleCN(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
 	if q.Get("counts") != "" {
+		counts := core.CNGroupCounts()
+		// 每组图标：真实台标元素/拼音徽章（与语言/年代徽章同源），随元数据一次下发。
+		icons := make(map[string]string, len(counts))
+		for name := range counts {
+			icons[name] = cover.CNGroupIcon(name)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"counts": core.CNGroupCounts(),
 			"order":  core.CNGroupOrder,
+			"icons":  icons,
 		})
 		return
 	}

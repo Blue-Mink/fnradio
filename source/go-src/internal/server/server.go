@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Blue-Mink/fnradio/internal/cover"
 	"github.com/Blue-Mink/fnradio/internal/gwproxy"
 	"github.com/Blue-Mink/fnradio/internal/relay"
 )
@@ -88,6 +89,7 @@ func (s *Server) handler() http.Handler {
 	mux.Handle("/gr-proxy", http.HandlerFunc(s.handleProxy))
 	mux.Handle("/gr-proxy/test", http.HandlerFunc(s.handleProxyTest))
 	mux.Handle("/gr-relay", http.HandlerFunc(s.handleRelay))
+	mux.Handle("/gr-default-cover.png", http.HandlerFunc(handleDefaultCover))
 	mux.Handle("/", http.HandlerFunc(s.handleStatic))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// imgproxy 参数含 https:// 双斜杠（解码后落在 Path 里）。ServeMux 会
@@ -99,4 +101,13 @@ func (s *Server) handler() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// handleDefaultCover 无台标默认封面：与飞牛音乐侧同源的粗线广播塔 PNG。
+func handleDefaultCover(w http.ResponseWriter, r *http.Request) {
+	data := cover.DefaultCoverPNG()
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }

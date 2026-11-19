@@ -149,6 +149,8 @@ func (r *Relay) handleStaticCover(w http.ResponseWriter, req *http.Request) {
 		writeCover(w, cover.HotCoverPNG())
 	case coverID == TagCoverID || strings.HasPrefix(coverID, TagCoverID+"-"):
 		writeCover(w, cover.TagCoverPNG(strings.TrimPrefix(coverID, TagCoverID+"-")))
+	case coverID == LanguageCoverID || strings.HasPrefix(coverID, LanguageCoverID+"-"):
+		writeCover(w, cover.LanguageCoverPNG(strings.TrimPrefix(coverID, LanguageCoverID+"-")))
 	case strings.HasPrefix(coverID, FlagCoverPrefix):
 		r.handleFlagCover(w, req, strings.TrimPrefix(coverID, FlagCoverPrefix))
 	case strings.HasPrefix(coverID, "radio-"):

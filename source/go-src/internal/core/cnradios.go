@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -25,6 +26,8 @@ var cnFetchPrefixes = []string{
 const (
 	cnSourceGist = "gist.githubusercontent.com/czyt/e1b1e45842ac69bda2c5ac8245c910b7/raw"
 	cnSourceM3U  = "raw.githubusercontent.com/imDazui/Tvlist-awesome-m3u-m3u8/master/m3u/%E5%B9%BF%E6%92%AD%E7%94%B5%E5%8F%B0202506.m3u"
+	// radio-browser 中国台接口：hidebroken，带可播直链 + 台标。补齐 czyt/dazui 的失效 CDN 死链。
+	cnSourceRB = "de1.api.radio-browser.info/json/stations/search?countrycode=CN&hidebroken=true&limit=200&order=clickcount&reverse=true"
 )
 
 var cnClient = &http.Client{Timeout: 20 * time.Second}
@@ -213,6 +216,185 @@ func parseCNM3U(body []byte, out map[string]map[string]any) int {
 	return n
 }
 
+// ---------- radio-browser 中文台（可播直链 + 台标） ----------
+
+// cnFetchDirect 直连拉取（不走 gh 镜像前缀；radio-browser API 是原生 JSON 接口）。
+func cnFetchDirect(rawURL string) []byte {
+	full := rawURL
+	if !strings.HasPrefix(full, "http") {
+		full = "https://" + full
+	}
+	req, err := http.NewRequest("GET", full, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", "fnradio/1.0")
+	resp, err := cnClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode == 200 && len(body) > 100 {
+		return body
+	}
+	return nil
+}
+
+// parseRBCN 解析 radio-browser 中文台，映射成统一 station（保留 favicon 台标）。
+func parseRBCN(body []byte, out map[string]map[string]any) int {
+	var arr []map[string]any
+	if json.Unmarshal(body, &arr) != nil {
+		return 0
+	}
+	n := 0
+	for _, it := range arr {
+		name := strings.TrimSpace(asStr(it["name"]))
+		url := strings.TrimSpace(asStr(it["url_resolved"]))
+		if url == "" {
+			url = strings.TrimSpace(asStr(it["url"]))
+		}
+		if name == "" || !strings.HasPrefix(url, "http") {
+			continue
+		}
+		id := "cn-" + md5Hex(name + "|" + url)[:12]
+		if _, dup := out[id]; dup {
+			continue
+		}
+		st := cnStationFrom(name, url, cnRBGroup(name, asStr(it["tags"])), "rb")
+		if st == nil {
+			continue
+		}
+		st["favicon"] = asStr(it["favicon"])
+		st["votes"] = asInt(it["votes"])
+		st["clickcount"] = asInt(it["clickcount"])
+		out[id] = st
+		n++
+	}
+	return n
+}
+
+// cnRBGroup radio-browser 中文台按名称/标签归组。
+func cnRBGroup(name, tags string) string {
+	l := strings.ToLower(name + " " + tags)
+	switch {
+	case strings.Contains(name, "香港") || strings.Contains(name, "台湾") || strings.Contains(name, "澳门") ||
+		strings.Contains(l, "hong kong") || strings.Contains(l, "taiwan"):
+		return "港澳台"
+	case strings.Contains(l, "cctv") || strings.Contains(name, "央视"):
+		return "央视"
+	case strings.Contains(l, "cnr") || strings.Contains(name, "央广") || strings.Contains(name, "中国之声"):
+		return "央广"
+	case strings.Contains(l, "cri") || strings.Contains(name, "国际广播") || strings.Contains(name, "环球资讯"):
+		return "国广"
+	default:
+		return "网络"
+	}
+}
+
+// ---------- 可达性探测：剔除死链（403 防盗链 / 超时 / 404） ----------
+
+var cnProbeClient = &http.Client{
+	Timeout: 5 * time.Second,
+	Transport: &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 4 * time.Second,
+	},
+}
+
+// cnStreamAlive 探测单个流地址：403/404/5xx/超时/HTML 错误页视为死链；
+// 200/206 且返回 manifest(#EXTM3U) 或裸音频字节视为可达。
+func cnStreamAlive(raw string) bool {
+	if raw == "" || !strings.HasPrefix(raw, "http") {
+		return false
+	}
+	req, err := http.NewRequest("GET", raw, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Range", "bytes=0-2047")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	resp, err := cnProbeClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode >= 500 {
+		return false
+	}
+	if resp.StatusCode != 200 && resp.StatusCode != 206 && resp.StatusCode != 301 && resp.StatusCode != 302 {
+		return false
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	low := strings.ToLower(string(b))
+	if strings.Contains(low, "<!doctype") || strings.Contains(low, "<html") || strings.Contains(low, "403 forbidden") {
+		return false
+	}
+	if strings.Contains(string(b), "#EXTM3U") || len(b) >= 256 {
+		return true
+	}
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.Contains(ct, "audio") || strings.Contains(ct, "mpegurl") || strings.Contains(ct, "octet-stream") {
+		return true
+	}
+	return len(b) > 0
+}
+
+// cnProbeAlive 并发探测所有台，返回只含可达台的新 map（不改传入 map，避免与读者竞态）
+func cnProbeAlive(all map[string]map[string]any) map[string]map[string]any {
+	type probeJob struct {
+		id  string
+		url string
+	}
+	jobs := make([]probeJob, 0, len(all))
+	for id, st := range all {
+		jobs = append(jobs, probeJob{id, asStr(st["url"])})
+	}
+	if len(jobs) == 0 {
+		return all
+	}
+	type probeRes struct {
+		id string
+		ok bool
+	}
+	ch := make(chan probeJob, len(jobs))
+	results := make(chan probeRes, len(jobs))
+	workers := 32
+	if len(jobs) < workers {
+		workers = len(jobs)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range ch {
+				results <- probeRes{j.id, cnStreamAlive(j.url)}
+			}
+		}()
+	}
+	for _, j := range jobs {
+		ch <- j
+	}
+	close(ch)
+	go func() { wg.Wait(); close(results) }()
+	// 全探测完统一返回可达台的新 map（不原地改 all：all 已发布给读者，避免读写竞态）
+	dead := make(map[string]bool)
+	for r := range results {
+		if !r.ok {
+			dead[r.id] = true
+		}
+	}
+	out := make(map[string]map[string]any, len(all))
+	for id, st := range all {
+		if !dead[id] {
+			out[id] = st
+		}
+	}
+	return out
+}
+
 // ---------- CNGroups 中国电台分组（有意义的顶层组） ----------
 
 // CNGroupOrder 分组展示顺序；provinces 组在运行时按台数排序展开为逐省子组。
@@ -315,11 +497,22 @@ func cnFetchAll() {
 	if b := cnFetch(cnSourceM3U); b != nil {
 		n2 = parseCNM3U(b, all)
 	}
-	if n1+n2 == 0 {
-		return // 双源全败：保留旧缓存不动
+	// 第三源：radio-browser 中文台（可播直链 + 台标），补齐 czyt/dazui 的失效 CDN
+	n3 := 0
+	if b := cnFetchDirect(cnSourceRB); b != nil {
+		n3 = parseRBCN(b, all)
 	}
+	if n1+n2+n3 == 0 {
+		return // 三源全败：保留旧缓存不动
+	}
+	// 可达性探测：剔除 403 防盗链 / 失效 CDN / 超时的死链（并发，探测期间 all 仍是私有 map）。
+	alive := cnProbeAlive(all)
+	if len(alive) == 0 {
+		return // 全被判死链：保留旧缓存
+	}
+	// 探测完成后一次性发布（无读写竞态）。
 	cnMu.Lock()
-	cnCache = all
+	cnCache = alive
 	cnCacheTS = time.Now()
 	cnMu.Unlock()
 }

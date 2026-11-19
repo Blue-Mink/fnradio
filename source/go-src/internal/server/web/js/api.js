@@ -313,6 +313,7 @@
     return fav; // direct：原样（img 不受 CORS 限制）
   }
 
+  api.defaultCoverUrl = BP + '/gr-default-cover.png';
   global.api = api;
   global.coverUrl = coverUrl;
   global.flagUrl = function (code) {

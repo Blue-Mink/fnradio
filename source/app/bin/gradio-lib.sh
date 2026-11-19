@@ -3,7 +3,7 @@
 # v2.0：去 Docker/Python/venv/patch，单 Go 二进制形态
 GRADIO_NAME="fnradio"
 GRADIO_DISPLAY="世界之声"
-GRADIO_DEFAULT_PORT=32678
+GRADIO_DEFAULT_PORT=32610
 GRADIO_GW_PREFIX="/app/$GRADIO_NAME"
 GRADIO_GW_SOCK_NAME="gr-gw.sock"
 
