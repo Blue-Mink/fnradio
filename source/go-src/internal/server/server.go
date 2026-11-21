@@ -6,8 +6,11 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/Blue-Mink/fnradio/internal/configsrc"
 	"github.com/Blue-Mink/fnradio/internal/cover"
+	"github.com/Blue-Mink/fnradio/internal/core"
 	"github.com/Blue-Mink/fnradio/internal/gwproxy"
 	"github.com/Blue-Mink/fnradio/internal/relay"
 )
@@ -23,6 +26,8 @@ type Options struct {
 	StreamProxy    string
 	ProxyFile      string
 	RelayStateFile string
+	ConfigBaseURL  string // 在线清单裸文件根地址（Gitea raw/branch/main/），空=只用内置默认
+	ConfigCacheDir string // 在线清单缓存目录，空=不落盘
 }
 
 // Server fnradio 单进程服务。
@@ -30,11 +35,18 @@ type Server struct {
 	opts Options
 	img  *imgProxy
 	rl   *relay.Relay
+	cfg  *configsrc.Client
 }
 
 // New 构造服务。
 func New(opts Options) *Server {
 	s := &Server{opts: opts}
+	s.cfg = &configsrc.Client{
+		RawBase:  opts.ConfigBaseURL,
+		CacheDir: opts.ConfigCacheDir,
+		TTL:      6 * time.Hour,
+		Fallback: configsrc.Sources{Radio: append([]string{}, core.RadioSources...), CN: core.CNSourceList()},
+	}
 	s.img = newImgProxy(opts.DataDir)
 	s.rl = relay.New(relay.Options{
 		RelaySocket:    opts.RelaySocket,
@@ -82,6 +94,7 @@ func (s *Server) handler() http.Handler {
 	mux.Handle("/gr-status", http.HandlerFunc(s.handleStatus))
 	mux.Handle("/gr-cats", http.HandlerFunc(s.handleCats))
 	mux.Handle("/gr-sources", http.HandlerFunc(s.handleSources))
+	mux.Handle("/gr-version", http.HandlerFunc(s.handleVersion))
 	mux.Handle("/gr-cn", http.HandlerFunc(s.handleCN))
 	mux.Handle("/gr-conn", http.HandlerFunc(s.handleConn))
 	mux.Handle("/gr-conn/refresh", http.HandlerFunc(s.handleConnRefresh))

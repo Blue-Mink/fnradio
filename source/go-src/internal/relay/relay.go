@@ -40,6 +40,8 @@ const (
 	LanguageGUIDPrefix  = "fnradio-lang-"
 	LanguageCoverID     = "radio-lang"
 	LanguageMinCount    = 30
+	CNGUIDPrefix        = "fnradio-cn-"
+	CNCoverID           = "radio-cn"
 )
 
 // PinnedCountries 始终建分类歌单的国家/地区。
@@ -104,9 +106,9 @@ type Relay struct {
 	langStationsTS map[string]time.Time
 
 	// 连通性
-	conn        connTrack
-	connAuto    bool
-	connAutoMu  sync.Mutex
+	conn         connTrack
+	connAuto     bool
+	connAutoMu   sync.Mutex
 	connAutoFile string
 
 	statusPath string

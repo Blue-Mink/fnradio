@@ -59,6 +59,8 @@ do_start() {
         -proxy-file "$ETC_DIR/proxy.conf" \
         -relay-state-file "$ETC_DIR/relay-enabled.conf" \
         -stream-proxy "$STREAM_PROXY" \
+        -config-base-url "${FNRADIO_CONFIG_URL:-literal:https://gitea.example.local/bluemink/fnradio-config/raw/branch/main/}" \
+        -config-cache-dir "$ETC_DIR/configcache" \
         >>"$LOGD/fnradio.log" 2>&1 </dev/null &
     echo $! >"$PIDF"
     # 等端口就绪（最多 15s）

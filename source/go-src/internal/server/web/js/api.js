@@ -174,8 +174,18 @@
         return {
           sources: (data && Array.isArray(data.sources)) ? data.sources : [],
           cnSources: (data && Array.isArray(data.cn_sources)) ? data.cn_sources : [],
+          origin: (data && data.origin) ? data.origin : '',
         };
-      } catch (e) { return []; }
+      } catch (e) { return { sources: [], cnSources: [], origin: '' }; }
+    },
+
+    // 版本 / 更新日志 / 使用说明：宿主 /gr-version（在线 version.json）。
+    version: async function () {
+      try {
+        const r = await fetch(BP + '/gr-version', { method: 'GET', cache: 'no-store', signal: abortTimeout(5000) });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch (e) { return null; }
     },
 
     // 中国电台：分组元数据（counts/order）与按组电台列表。失败返回 null/[]（首页隐藏该分组）。

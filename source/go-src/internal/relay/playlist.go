@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -270,6 +271,15 @@ func languagePlaylistVO(name string, count int) map[string]any {
 	return playlistVO(LanguageGUIDPrefix+name, VirtualPlaylistName+" · "+core.LanguageLabel(name), count, LanguageCoverID+"-"+name)
 }
 
+// cnGroupPlaylistVO 中国电台分组歌单（首页 /gr-cn 的央广/央视/各省等，与首页同源同图标）。
+func cnGroupPlaylistVO(name string, count int) map[string]any {
+	label := name
+	if name == "精选" {
+		label = "精选电台"
+	}
+	return playlistVO(CNGUIDPrefix+name, VirtualPlaylistName+" · 中国电台 · "+label, count, CNCoverID+"-"+name)
+}
+
 func (r *Relay) virtualPlaylistVOs() []map[string]any {
 	vos := []map[string]any{r.virtualPlaylistVO()}
 	// 与世界之声首页分组一致：用 tagGroups 全量标签建歌单，不再受 r.tags(TagTopN=24) 截断。
@@ -294,6 +304,31 @@ func (r *Relay) virtualPlaylistVOs() []map[string]any {
 		seen[k] = true
 		vos = append(vos, r.tagPlaylistVO(tag))
 	}
+	// 中国电台社区合集分组（/gr-cn）：位置与世界之声首页一致——流派之后、年代之前。
+	cnCounts := core.CNGroupCounts()
+	for _, g := range core.CNGroupOrder {
+		if n := cnCounts[g]; n > 0 {
+			vos = append(vos, cnGroupPlaylistVO(g, n))
+		}
+	}
+	inOrder := map[string]bool{}
+	for _, g := range core.CNGroupOrder {
+		inOrder[g] = true
+	}
+	type cnKV struct {
+		name string
+		n    int
+	}
+	var rest []cnKV
+	for g, n := range cnCounts {
+		if n > 0 && !inOrder[g] {
+			rest = append(rest, cnKV{g, n})
+		}
+	}
+	sort.SliceStable(rest, func(i, j int) bool { return rest[i].n > rest[j].n })
+	for _, kv := range rest {
+		vos = append(vos, cnGroupPlaylistVO(kv.name, kv.n))
+	}
 	for _, d := range r.getDecades() {
 		name := strings.TrimSpace(core.AsStr(d["name"]))
 		if name == "" {
@@ -301,19 +336,19 @@ func (r *Relay) virtualPlaylistVOs() []map[string]any {
 		}
 		vos = append(vos, decadePlaylistVO(name, core.AsInt(d["stationcount"])))
 	}
-	for _, l := range r.getLanguages() {
-		name := strings.TrimSpace(core.AsStr(l["name"]))
-		if name == "" {
-			continue
-		}
-		vos = append(vos, languagePlaylistVO(name, core.AsInt(l["stationcount"])))
-	}
 	for _, c := range r.countries {
 		cc := strings.TrimSpace(core.AsStr(c["iso_3166_1"]))
 		if cc == "" {
 			continue
 		}
 		vos = append(vos, r.countryPlaylistVO(cc))
+	}
+	for _, l := range r.getLanguages() {
+		name := strings.TrimSpace(core.AsStr(l["name"]))
+		if name == "" {
+			continue
+		}
+		vos = append(vos, languagePlaylistVO(name, core.AsInt(l["stationcount"])))
 	}
 	return vos
 }
@@ -403,6 +438,9 @@ func (r *Relay) handlePlaylistDetail(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "", "data": languagePlaylistVO(lang, 0)})
 	case strings.HasPrefix(guid, TagGUIDPrefix):
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "", "data": r.tagPlaylistVO(strings.TrimPrefix(guid, TagGUIDPrefix))})
+	case strings.HasPrefix(guid, CNGUIDPrefix):
+		group := strings.TrimPrefix(guid, CNGUIDPrefix)
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "", "data": cnGroupPlaylistVO(group, core.CNGroupCounts()[group])})
 	case strings.HasPrefix(guid, CountryGUIDPrefix):
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "", "data": r.countryPlaylistVO(strings.TrimPrefix(guid, CountryGUIDPrefix))})
 	default:
@@ -422,6 +460,8 @@ func (r *Relay) handlePlaylistDetailList(w http.ResponseWriter, req *http.Reques
 		stations = r.getLanguageStations(strings.TrimPrefix(guid, LanguageGUIDPrefix))
 	case strings.HasPrefix(guid, TagGUIDPrefix):
 		stations = r.getTagStations(strings.TrimPrefix(guid, TagGUIDPrefix))
+	case strings.HasPrefix(guid, CNGUIDPrefix):
+		stations = core.CNStationsByGroup(strings.TrimPrefix(guid, CNGUIDPrefix), 300)
 	case strings.HasPrefix(guid, CountryGUIDPrefix):
 		stations = r.getCountryStations(strings.TrimPrefix(guid, CountryGUIDPrefix))
 	default:

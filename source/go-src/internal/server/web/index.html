@@ -193,6 +193,13 @@
         </div>
       </section>
 
+      <!-- 使用说明页（从关于进入，非主 tab） -->
+      <section class="view" id="view-guide" data-view="guide">
+        <div class="group">
+          <div class="group-body" id="guide-body"></div>
+        </div>
+      </section>
+
     </main>
 
     <!-- 底部一体化面板：正在播放行 + Dock（同宽同底色连体） -->
@@ -248,6 +255,19 @@
         </div>
         <div class="ps-hint" data-i18n="player.swipeHint">左滑收藏 · 右滑拉黑 · 上滑退出 · 下滑下一首</div>
       </div>
+    </div>
+  </div>
+
+  <!-- 更新日志弹层（关于页「检查更新」触发，宿主 /gr-version） -->
+  <div class="ver-sheet" id="ver-sheet" aria-hidden="true">
+    <div class="ver-card">
+      <div class="ver-head">
+        <div class="ver-grabber"></div>
+        <div class="ver-title" data-i18n="ver.title">更新日志</div>
+        <button class="ver-close" id="ver-close" aria-label="关闭"><svg width="20" height="20"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="ver-status" id="ver-status"></div>
+      <div class="ver-list" id="ver-list"></div>
     </div>
   </div>
 

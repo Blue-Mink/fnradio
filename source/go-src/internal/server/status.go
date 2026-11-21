@@ -84,17 +84,6 @@ func (s *Server) handleCats(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(s.rl.HomeCategories())
 }
 
-// handleSources 返回电台数据源地址清单（/gr-sources）。
-// sources = 世界之声(radio-browser) 镜像；cn_sources = 中国电台社区合集源（只读展示）。
-func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"sources":    core.RadioSources,
-		"cn_sources": core.CNSourceList(),
-	})
-}
-
 // handleCN 中国电台分组（/gr-cn）：
 //
 //	GET ?group=<name>&limit=N  → 指定组的电台数组（radio-browser station 形态）

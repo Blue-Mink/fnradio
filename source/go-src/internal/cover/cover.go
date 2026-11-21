@@ -169,6 +169,25 @@ func TagCoverPNG(tag string) []byte {
 	return out
 }
 
+// CNGroupCoverPNG 中国电台分组歌单封面（复用首页 CNGroupIcon 的 SVG，懒渲染 + 缓存）。
+var cnCache sync.Map // group -> []byte
+
+func CNGroupCoverPNG(name string) []byte {
+	if v, ok := cnCache.Load(name); ok {
+		return v.([]byte)
+	}
+	svg := CNGroupIcon(name)
+	var out []byte
+	if img, err := gosvg.Render([]byte(svg), size); err == nil && img != nil {
+		out = pasteCentered(img, iconRatio)
+	}
+	if len(out) == 0 {
+		out = DefaultCoverPNG()
+	}
+	cnCache.Store(name, out)
+	return out
+}
+
 // RenderFlagSVG circle-flags SVG → size×size PNG（透明底圆形国旗）。
 // LanguageCoverPNG 语言歌单封面（SVG 懒渲染 + 缓存，与世界之声语言卡同源）。
 var langCache sync.Map // language -> []byte

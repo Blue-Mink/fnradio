@@ -165,6 +165,16 @@ func (c *connTrack) prewarm(stations []map[string]any) {
 // 这里的默认值仅作未注入时的兜底，正常发布应与 manifest 一致。
 var AppVersion = "0.0.39"
 
+// init 用平台注入的 TRIM_APPVER 覆盖编译期 ldflags 值。飞牛应用中心装机/升级时
+// 会把 manifest 版本注入该环境变量，是最权威的版本来源；本地开发无该变量时
+// 回退到 ldflags 值（发布脚本注入），再回退到上面的默认值。
+// 这样「设置-关于」版本号永远与 manifest 一致，不再因漏改常量而不同步。
+func init() {
+	if v := strings.TrimSpace(os.Getenv("TRIM_APPVER")); v != "" {
+		AppVersion = v
+	}
+}
+
 // stats 连通性统计：五项统一按「电台」口径，四类相加恒等于 total。
 // 每个电台按其流主机（host）的缓存结论归类；同一 host 的多个电台同状态。
 func (r *Relay) connStats() map[string]any {

@@ -22,6 +22,8 @@ func main() {
 		streamProxy    = flag.String("stream-proxy", os.Getenv("FNRADIO_PROXY"), "proxy URL for live-stream fallback (empty = read proxy-file)")
 		proxyFile      = flag.String("proxy-file", "", "science-accel proxy persistence file (proxy.conf), runtime writable")
 		relayStateFile = flag.String("relay-state-file", "", "relay enable-state persistence file (relay-enabled.conf)")
+		configBaseURL  = flag.String("config-base-url", os.Getenv("FNRADIO_CONFIG_URL"), "online config raw-file base URL (e.g. .../raw/branch/main/); empty=built-in only")
+		configCacheDir = flag.String("config-cache-dir", "", "online config cache dir (empty=no disk cache)")
 	)
 	flag.Parse()
 
@@ -36,6 +38,8 @@ func main() {
 		StreamProxy:    *streamProxy,
 		ProxyFile:      *proxyFile,
 		RelayStateFile: *relayStateFile,
+		ConfigBaseURL:  *configBaseURL,
+		ConfigCacheDir: *configCacheDir,
 	})
 
 	go func() {
