@@ -45,6 +45,16 @@ func (r *Relay) getCountries() []map[string]any {
 	if len(all) == 0 {
 		return r.countries
 	}
+	// 台湾/香港/澳门不作为独立「国家」标签：从国家列表剔除，电台归入中国电台源对应分组。
+	filt := all[:0]
+	for _, c := range all {
+		cc := strings.ToUpper(core.AsStr(c["iso_3166_1"]))
+		if cc == "TW" || cc == "HK" || cc == "MO" {
+			continue
+		}
+		filt = append(filt, c)
+	}
+	all = filt
 	sort.SliceStable(all, func(i, j int) bool {
 		return core.AsInt(all[i]["stationcount"]) > core.AsInt(all[j]["stationcount"])
 	})

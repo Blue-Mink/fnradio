@@ -28,6 +28,11 @@ const (
 	cnSourceM3U  = "raw.githubusercontent.com/imDazui/Tvlist-awesome-m3u-m3u8/master/m3u/%E5%B9%BF%E6%92%AD%E7%94%B5%E5%8F%B0202506.m3u"
 	// radio-browser 中国台接口：hidebroken，带可播直链 + 台标。补齐 czyt/dazui 的失效 CDN 死链。
 	cnSourceRB = "de1.api.radio-browser.info/json/stations/search?countrycode=CN&hidebroken=true&limit=200&order=clickcount&reverse=true"
+	// 台湾电台源：radio-browser TW（hidebroken、可播直链），归入中国电台源「台湾」分组。
+	cnSourceRBTw = "de1.api.radio-browser.info/json/stations/search?countrycode=TW&hidebroken=true&limit=200&order=clickcount&reverse=true"
+	// 香港/澳门电台源：radio-browser HK/MO，归入中国电台源「港澳台」分组。
+	cnSourceRBHK = "de1.api.radio-browser.info/json/stations/search?countrycode=HK&hidebroken=true&limit=200&order=clickcount&reverse=true"
+	cnSourceRBMO = "de1.api.radio-browser.info/json/stations/search?countrycode=MO&hidebroken=true&limit=200&order=clickcount&reverse=true"
 )
 
 var cnClient = &http.Client{Timeout: 20 * time.Second}
@@ -274,12 +279,59 @@ func parseRBCN(body []byte, out map[string]map[string]any) int {
 	return n
 }
 
+// parseRBGroup 解析 radio-browser 某地区台列表，统一归入指定组（group）并标注来源（source）。
+func parseRBGroup(body []byte, out map[string]map[string]any, group, source string) int {
+	var arr []map[string]any
+	if json.Unmarshal(body, &arr) != nil {
+		return 0
+	}
+	n := 0
+	for _, it := range arr {
+		name := strings.TrimSpace(asStr(it["name"]))
+		url := strings.TrimSpace(asStr(it["url_resolved"]))
+		if url == "" {
+			url = strings.TrimSpace(asStr(it["url"]))
+		}
+		if name == "" || !strings.HasPrefix(url, "http") {
+			continue
+		}
+		id := "cn-" + md5Hex(name + "|" + url)[:12]
+		if _, dup := out[id]; dup {
+			continue
+		}
+		st := cnStationFrom(name, url, group, source)
+		if st == nil {
+			continue
+		}
+		st["favicon"] = asStr(it["favicon"])
+		st["votes"] = asInt(it["votes"])
+		st["clickcount"] = asInt(it["clickcount"])
+		out[id] = st
+		n++
+	}
+	return n
+}
+
+// parseRBTw 解析 radio-browser 台湾台列表，统一归入「台湾」组（与 cnSourceRBTw 配套）。
+func parseRBTw(body []byte, out map[string]map[string]any) int {
+	return parseRBGroup(body, out, "台湾", "rb-tw")
+}
+
+// parseRBHK / parseRBMO 香港/澳门台归入「港澳台」组。
+func parseRBHK(body []byte, out map[string]map[string]any) int {
+	return parseRBGroup(body, out, "港澳台", "rb-hk")
+}
+func parseRBMO(body []byte, out map[string]map[string]any) int {
+	return parseRBGroup(body, out, "港澳台", "rb-mo")
+}
+
 // cnRBGroup radio-browser 中文台按名称/标签归组。
 func cnRBGroup(name, tags string) string {
 	l := strings.ToLower(name + " " + tags)
 	switch {
-	case strings.Contains(name, "香港") || strings.Contains(name, "台湾") || strings.Contains(name, "澳门") ||
-		strings.Contains(l, "hong kong") || strings.Contains(l, "taiwan"):
+	case strings.Contains(name, "台湾") || strings.Contains(l, "taiwan"):
+		return "台湾"
+	case strings.Contains(name, "香港") || strings.Contains(name, "澳门") || strings.Contains(l, "hong kong"):
 		return "港澳台"
 	case strings.Contains(l, "cctv") || strings.Contains(name, "央视"):
 		return "央视"
@@ -398,12 +450,12 @@ func cnProbeAlive(all map[string]map[string]any) map[string]map[string]any {
 // ---------- CNGroups 中国电台分组（有意义的顶层组） ----------
 
 // CNGroupOrder 分组展示顺序；provinces 组在运行时按台数排序展开为逐省子组。
-var CNGroupOrder = []string{"精选", "央广", "央视", "国广", "直辖市", "港澳台", "综合"}
+var CNGroupOrder = []string{"精选", "央广", "央视", "国广", "直辖市", "港澳台", "台湾", "综合"}
 
 // cnProvinceSet 直辖市与港澳台归组映射；其余省份名原样成组。
 var cnSpecialGroups = map[string]string{
 	"北京": "直辖市", "上海": "直辖市", "天津": "直辖市", "重庆": "直辖市",
-	"香港": "港澳台", "澳门": "港澳台", "台湾": "港澳台",
+	"香港": "港澳台", "澳门": "港澳台", "台湾": "台湾",
 }
 
 func cnGroupOf(raw string) string {
@@ -427,10 +479,11 @@ func cnM3UGroup(name, url string) string {
 		return "央视"
 	case strings.HasPrefix(name, "CRI") || strings.Contains(name, "国广") || strings.Contains(l, "cri.cn"):
 		return "国广"
-	case strings.Contains(name, "香港") || strings.Contains(name, "台湾") ||
-		strings.HasPrefix(name, "BCC") || strings.Contains(name, "ICRT") ||
+	case strings.Contains(name, "台湾") || strings.Contains(name, "ICRT") ||
 		strings.Contains(name, "飛碟") || strings.Contains(name, "飞碟") ||
 		strings.Contains(name, "KISS") || strings.Contains(name, "Hit Fm") || strings.Contains(name, "HitFM"):
+		return "台湾"
+	case strings.Contains(name, "香港") || strings.HasPrefix(name, "BCC"):
 		return "港澳台"
 	default:
 		return "综合"
@@ -502,8 +555,22 @@ func cnFetchAll() {
 	if b := cnFetchDirect(cnSourceRB); b != nil {
 		n3 = parseRBCN(b, all)
 	}
-	if n1+n2+n3 == 0 {
-		return // 三源全败：保留旧缓存不动
+	// 第四源：radio-browser 台湾台（可播直链），归入中国电台源「台湾」分组。
+	n4 := 0
+	if b := cnFetchDirect(cnSourceRBTw); b != nil {
+		n4 = parseRBTw(b, all)
+	}
+	// 第五/六源：radio-browser 香港/澳门台，归入中国电台源「港澳台」分组。
+	n5 := 0
+	if b := cnFetchDirect(cnSourceRBHK); b != nil {
+		n5 = parseRBHK(b, all)
+	}
+	n6 := 0
+	if b := cnFetchDirect(cnSourceRBMO); b != nil {
+		n6 = parseRBMO(b, all)
+	}
+	if n1+n2+n3+n4+n5+n6 == 0 {
+		return // 全源失败：保留旧缓存不动
 	}
 	// 可达性探测：剔除 403 防盗链 / 失效 CDN / 超时的死链（并发，探测期间 all 仍是私有 map）。
 	alive := cnProbeAlive(all)

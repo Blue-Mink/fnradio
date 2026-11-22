@@ -1389,6 +1389,7 @@
       '<div class="kv-row action about-row" data-action="check-update" role="button">' +
       '<div class="k"><svg width="18" height="18"><use href="#i-refresh"/></svg><span class="txt">' + esc(i18n.t('about.checkUpdate')) + '</span></div>' +
       '<div class="v"><svg class="chev" width="16" height="16"><use href="#i-back"/></svg></div></div>' +
+      '<div id="check-update-status" class="check-update-status" aria-live="polite"></div>' +
       '<div class="kv-row action about-row" data-action="guide-open" role="button">' +
       '<div class="k"><svg width="18" height="18"><use href="#i-list"/></svg><span class="txt">' + esc(i18n.t('about.guide')) + '</span></div>' +
       '<div class="v"><svg class="chev" width="16" height="16"><use href="#i-back"/></svg></div></div>';
@@ -1431,19 +1432,23 @@
     el.textContent = text || '';
     el.className = 'ver-status' + (kind ? ' ' + kind : '');
   }
+  function checkUpdateStatus(text, kind) {
+    const el = $('check-update-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'check-update-status' + (kind ? ' ' + kind : '');
+  }
   function checkUpdate() {
-    openVerSheet();
-    verStatus(i18n.t('about.checking'), '');
+    checkUpdateStatus(i18n.t('about.checking'), '');
     api.version().then(function (v) {
-      if (!v || !v.version) { verStatus(i18n.t('about.checkFail'), 'err'); renderChangelog(v); return; }
+      if (!v || !v.version) { checkUpdateStatus(i18n.t('about.checkFail'), 'err'); return; }
       const remote = String(v.version).replace(/^v/, '');
       const local = String(appVersion || '').replace(/^v/, '');
       const newer = local && local !== '—' && cmpVer(remote, local) > 0;
-      if (newer) verStatus(i18n.t('about.hasUpdate') + ' ' + remote + ' · ' + i18n.t('about.updateHint'), 'warn');
-      else if (local && local !== '—') verStatus(i18n.t('about.latest') + ' (' + local + ')', 'ok');
-      else verStatus(i18n.t('about.currentVer') + ' ' + remote, 'ok');
-      renderChangelog(v);
-    }).catch(function () { verStatus(i18n.t('about.checkFail'), 'err'); });
+      if (newer) checkUpdateStatus(i18n.t('about.hasUpdate') + ' ' + remote, 'warn');
+      else if (local && local !== '—') checkUpdateStatus(i18n.t('about.latest') + ' (' + local + ')', 'ok');
+      else checkUpdateStatus(i18n.t('about.currentVer') + ' ' + remote, 'ok');
+    }).catch(function () { checkUpdateStatus(i18n.t('about.checkFail'), 'err'); });
   }
   function openVerSheet() {
     const sh = $('ver-sheet');

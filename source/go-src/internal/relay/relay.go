@@ -46,7 +46,7 @@ const (
 
 // PinnedCountries 始终建分类歌单的国家/地区。
 var PinnedCountries = map[string]bool{
-	"CN": true, "TW": true, "HK": true, "MO": true, "JP": true, "KR": true, "SG": true,
+	"CN": true, "HK": true, "MO": true, "JP": true, "KR": true, "SG": true,
 	"MY": true, "TH": true, "ID": true, "VN": true, "PH": true, "IN": true,
 }
 

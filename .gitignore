@@ -12,3 +12,5 @@ work/
 GR_*.md
 frontend-v2/
 upstream/
+icon/_backup_*/
+*.bak-gap

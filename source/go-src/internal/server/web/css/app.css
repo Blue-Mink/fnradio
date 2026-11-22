@@ -1347,7 +1347,7 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button, .app-content::-w
   }
   .bottom-dock .tab-bar { padding: 6px 6px 8px; }
   .bottom-dock .player-bar { padding: 12px 16px 6px; }
-  .app-content { padding-bottom: 190px; }
+  .app-content { padding-bottom: 110px; }
 }
 
 /* 0.0.45 默认占位图：粗线塔 PNG（与飞牛音乐侧同源）铺满 .ph，object-fit:contain 保留原图留白 */
@@ -1387,6 +1387,11 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button, .app-content::-w
 .kv-row.action.about-row { color: var(--label); } /* 普通入口不用危险红色 */
 .about-row .k svg { color: var(--blue, #007aff); flex: none; }
 .about-row .chev { transform: rotate(180deg); color: var(--label-3); }
+.check-update-status { display: none; font-size: 13px; line-height: 1.5; padding: 8px 16px; color: var(--label-2); background: var(--fill); }
+.check-update-status:not(:empty) { display: block; }
+.check-update-status.ok { color: var(--blue, #007aff); }
+.check-update-status.warn { color: #ff9f0a; }
+.check-update-status.err { color: var(--red, #ff3b30); }
 .ver-sheet {
   position: fixed; inset: 0; z-index: 70;
   background: rgba(0, 0, 0, 0.72);
