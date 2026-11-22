@@ -895,12 +895,13 @@ body.card-reordering .cat-card.is-ghost {
 /* 音量条 */
 .ps-volume {
   width: 100%; display: flex; align-items: center; gap: 10px;
-  color: var(--label-2);
+  color: var(--label-2); touch-action: pan-x;   /* vol-drag: 触屏允许横向拖动 */
 }
 .ps-volume input[type="range"] {
   flex: 1; -webkit-appearance: none; appearance: none;
   height: 5px; border-radius: 3px;
   background: var(--fill); outline: none;
+  touch-action: pan-x;   /* vol-drag */
 }
 .ps-volume input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;

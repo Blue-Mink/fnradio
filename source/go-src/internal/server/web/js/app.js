@@ -7,6 +7,7 @@
 
   /* ---------- 状态 ---------- */
   let currentView = 'home';
+  let _histReplaying = false;   // hist-back: popstate 回放中，switchView 不得再压栈
   const stationsCache = {};        // uuid -> station（点击时反查完整对象）
   let searchCountry = '';          // 选中国家码
   let searchTag = '';              // 选中标签
@@ -359,7 +360,11 @@
   }
 
   /* ---------- 视图切换 ---------- */
-  function switchView(name) {
+  function switchView(name, noPush) {
+    // hist-back: 视图真正变化且非回放时压栈；同视图刷新(name===currentView)不压
+    if (!noPush && name !== currentView && window.history && window.history.pushState) {
+      try { window.history.pushState({ fnv: name }, '', '#/' + name); } catch (e) {}
+    }
     hideAllDelete();
     saveScroll(currentView);   // 先记旧视图位置，再切
     const fromView = currentView;
@@ -1774,7 +1779,15 @@
     });
 
     // 分类详情页返回键
-    $('btn-back').addEventListener('click', function () { switchView(this.getAttribute('data-back') || 'home'); });
+    $('btn-back').addEventListener('click', function () {
+      // hist-back: 优先退 history 栈（与系统边缘滑动同一路径），栈底则回主页
+      const fallback = this.getAttribute('data-back') || 'home';
+      if (window.history.state && window.history.state.fnv && window.history.length > 1) {
+        window.history.back();
+      } else {
+        switchView(fallback);
+      }
+    });
 
 
     // 主容器（视图内交互）
@@ -2085,6 +2098,39 @@
     $('ps-volume').addEventListener('input', function () {
       player.setVolume(this.value / 100);
     });
+    // vol-drag: 卡片是 touch-action:none（为滑动手势），触屏下原生 range 拖不动。
+    // 用 pointer 事件自己接管触摸拖动；鼠标仍走原生，避免重复。
+    (function () {
+      const el = $('ps-volume');
+      if (!el) return;
+      let dragging = false, pid = null;
+      function apply(clientX) {
+        const r = el.getBoundingClientRect();
+        if (!r.width) return;
+        let ratio = (clientX - r.left) / r.width;
+        ratio = Math.max(0, Math.min(1, ratio));
+        el.value = Math.round(ratio * 100);
+        player.setVolume(ratio);
+      }
+      el.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse') return;   // 鼠标走原生 input
+        dragging = true; pid = e.pointerId;
+        try { el.setPointerCapture(pid); } catch (err) {}
+        apply(e.clientX);
+        if (e.cancelable) e.preventDefault();
+      });
+      el.addEventListener('pointermove', function (e) {
+        if (!dragging || e.pointerId !== pid) return;
+        apply(e.clientX);
+        if (e.cancelable) e.preventDefault();
+      });
+      function end(e) {
+        if (!dragging || (pid !== null && e.pointerId !== pid)) return;
+        dragging = false; pid = null;
+      }
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    })();
   }
 
   /* ---------- 顶栏按钮 / 播放卡片手势 / Dock 键盘 ---------- */
@@ -2221,6 +2267,8 @@
     card.addEventListener('pointercancel', up);
     // 兜底：卡片上的 touchmove 直接拦下，彻底挡住背景列表滚动
     sheet.addEventListener('touchmove', function (e) {
+      // vol-drag: 音量条自己用 pointer 接管，touchmove 不能拦，否则拖动被吞
+      if (e.target.closest && e.target.closest('.ps-volume')) return;
       if (e.target.closest && e.target.closest('#ps-card') && e.cancelable) e.preventDefault();
     }, { passive: false });
   }
@@ -2404,6 +2452,33 @@
 
   /* ---------- 启动 ---------- */
   async function boot() {
+    // hist-back: 栈底压一条 home，保证首个二级页有上一页可退；监听系统/手势返回
+    if (window.history && window.history.replaceState) {
+      try {
+        if (!window.history.state || !window.history.state.fnv) {
+          window.history.replaceState({ fnv: currentView }, '', window.location.href);
+        }
+      } catch (e) {}
+      window.addEventListener('popstate', function (ev) {
+        // 任何返回都先把可能开着的弹层收掉，保证界面与栈一致（不 pushState，避免困住用户）
+        const sheetOpen = $('player-sheet') && $('player-sheet').classList.contains('open');
+        const queueOpen = $('queue-sheet') && $('queue-sheet').classList.contains('open');
+        const verOpen = $('ver-sheet') && $('ver-sheet').classList.contains('open');
+        if (sheetOpen) closeSheet();
+        if (queueOpen) closeQueue();
+        if (verOpen) closeVerSheet();
+        const st = ev.state;
+        const target = (st && st.fnv) ? st.fnv : 'home';
+        if (target !== currentView) {
+          _histReplaying = true;
+          try { switchView(target, true); } finally { _histReplaying = false; }
+        } else if (target === 'home' && currentView === 'home') {
+          // 已在栈底：补一条 home，让下一次手势仍有可退项（尽力而为，某些 WebView 无效）
+          try { window.history.pushState({ fnv: 'home' }, '', '#/home'); } catch (e) {}
+        }
+      });
+    }
+
     // 恢复主题与语言
     store.applyTheme(store.theme.get());
     i18n.setLang(store.lang.get());

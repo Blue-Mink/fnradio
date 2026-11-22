@@ -211,7 +211,7 @@
       'sources.cnAllRemoved': '中国电台数据源已全部移除，点「恢复默认数据源」还原',
 
       'guide.intro.title': '世界之声',
-      'guide.intro.desc': '全球电台 · 飞牛音乐中继。所有电台目录来自 radio-browser 社区与公开合集，播放走本机中继。',
+      'guide.intro.desc': '世界之声 · 飞牛音乐中继。电台目录来自 radio-browser 社区与公开合集，播放走本机中继。',
       'guide.gestures.title': '播放页手势',
       'guide.gestures.swipe': '左滑收藏 · 右滑拉黑 · 上滑关闭 · 下滑下一首',
       'guide.gestures.tap': '长按卡片出现移除叉；双击标签卡收藏/取消',
@@ -433,7 +433,7 @@
       'sources.cnAllRemoved': 'All CN sources removed — tap "Restore default sources" to undo',
 
       'guide.intro.title': 'World Radio',
-      'guide.intro.desc': 'Global radio · fnOS Music relay. Station directories come from the radio-browser community and public lists; playback runs through the local relay.',
+      'guide.intro.desc': 'World Radio · fnOS Music relay. Station directories come from the radio-browser community and public lists; playback runs through the local relay.',
       'guide.gestures.title': 'Player gestures',
       'guide.gestures.swipe': 'Swipe left: favorite · right: blacklist · up: close · down: next',
       'guide.gestures.tap': 'Long-press a card to reveal remove; double-tap a tag card to favorite/unfavorite',
