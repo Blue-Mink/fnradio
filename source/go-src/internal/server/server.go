@@ -26,7 +26,7 @@ type Options struct {
 	StreamProxy    string
 	ProxyFile      string
 	RelayStateFile string
-	ConfigBaseURL  string // 在线清单裸文件根地址（Gitea raw/branch/main/），空=只用内置默认
+	ConfigBaseURL  string // 在线清单裸文件根地址（在线 raw 文件服务），空=只用内置默认
 	ConfigCacheDir string // 在线清单缓存目录，空=不落盘
 }
 

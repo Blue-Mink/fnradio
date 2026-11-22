@@ -100,7 +100,7 @@ python3 scripts/audit_repo.py --root .          # 脱敏 / 元信息 / 脚本语
 python3 scripts/ci_gate.py --root . --skip-go   # 全门禁（--skip-go：gosvg 私有依赖不在公开 CI）
 ```
 
-Gitea Actions 在 push / PR 时自动跑同一份 `ci_gate.py`（见 `.gitea/workflows/ci.yml`），本地与 CI 等价。
+GitHub Actions 在 push / PR 时自动跑同一份 `ci_gate.py`（见 `.github/workflows/ci.yml`），本地与 CI 等价。
 
 ## 许可与致谢
 

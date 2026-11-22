@@ -1,0 +1,32 @@
+name: CI Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+
+      # gosvg 是本地 replace 的私有依赖，公开 CI 无法拉取二进制重建；
+      # 明确 --skip-go 跳过重建，其余门禁（脱敏/元信息/脚本/前端/产物）照跑。
+      - name: Run CI gate
+        run: python3 scripts/ci_gate.py --root . --skip-go
+
+      - name: Audit report
+        if: always()
+        run: python3 scripts/audit_repo.py --root . || true

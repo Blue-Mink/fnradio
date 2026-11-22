@@ -23,7 +23,7 @@ var (
 	remoteVersion = VersionDoc{Version: "9.9.9", Changelog: "新增源", Notes: "手势说明"}
 )
 
-// newMockRemote 起一个模拟 Gitea 裸文件服务，可控状态码。
+// newMockRemote 起一个模拟在线裸文件服务，可控状态码。
 func newMockRemote(t *testing.T, status map[string]int, bodies map[string]string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
