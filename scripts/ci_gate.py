@@ -93,7 +93,7 @@ def main():
         # 包内二进制敏感串
         inner = tarfile.open(fileobj=io.BytesIO(at))
         b = inner.extractfile("bin/fnradio").read()
-        _bad_pat = (rb"(?<![\d.])192\.168\.\d+\.\d+|Abc" + rb"921016|gh[pousr]_[A-Za-z0-9]{16,}|/vol1/@app" + rb"share")
+        _bad_pat = (rb"(?<![\d.])192\.168\.\d+\.\d+|(?<![A-Za-z])[A-Z][a-z]{2}[0-9]{6}(?![A-Za-z])|gh[pousr]_[A-Za-z0-9]{16,}|/vol1/@appshare")
         bad = re.findall(_bad_pat, b)
         if bad: fails.append("包内二进制敏感串: %r"%bad[:3])
         print("  包内二进制审计:", "OK" if not bad else "FAIL")

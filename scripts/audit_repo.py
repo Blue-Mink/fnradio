@@ -19,13 +19,13 @@ from pathlib import Path
 IP_ALLOW = re.compile(rb"192\.0\.2\.|127\.0\.0\.1|0\.0\.0\.0|192\.168\.1\.(?:x|50)\b")
 PATTERNS = [
     ("PRIVATE_IP",  re.compile(rb"(?<![\d.])(?:192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?![\d.])")),
-    ("HOST_PW",     re.compile(rb"Abc" + rb"921016")),
+    ("HOST_PW",     re.compile(rb"(?<![A-Za-z])[A-Z][a-z]{2}[0-9]{6}(?![A-Za-z])")),
     ("GH_TOKEN",    re.compile(rb"gh[pousr]_[A-Za-z0-9]{16,}|github_pat" + rb"_[A-Za-z0-9_]{20,}")),
     ("CF_TOKEN",    re.compile(rb"cfut_[A-Za-z0-9_-]{20,}")),
     ("SK_KEY",      re.compile(rb"sk-[A-Za-z0-9]{20,}")),
-    ("PERSONAL",    re.compile(rb"literal:00000[58]\.xyz|literal:example-org\.qwen" + rb"paw|com\.dus" + rb"tinky|qwen" + rb"paw")),
-    ("ABS_PATH",    re.compile(rb"/vol1/@app" + rb"share|/vol1/@appdata/com\.literal:example-org|/var/apps/com\.literal:example-org|/vol1/@appconf/com\.literal:example-org")),
-    ("SSH_CREDS",   re.compile(rb"ssh" + rb"pass|UserKnownHostsFile|StrictHostKeyChecking")),
+    ("PERSONAL",    re.compile(rb"(?<![A-Za-z0-9])[0-9]{6}\.xyz|[\w-]+\.(?:dpdns|duckdns)\.org")),
+    ("ABS_PATH",    re.compile(rb"/vol1/@app(?:share|data|conf|home)/com\.[\w.-]+")),
+    ("SSH_CREDS",   re.compile(rb"sshpass|UserKnownHostsFile|StrictHostKeyChecking")),
     ("PEM",         re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
     ("PW_ASSIGN",   re.compile(rb"(?i)(?:password|passwd|client_secret)\s*[:=]\s*['\"]?[A-Za-z0-9!@#_\-]{8,}")),
 ]
