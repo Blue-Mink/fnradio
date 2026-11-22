@@ -20,17 +20,18 @@
 从 FnDepot 商店搜索「世界之声」，或手动安装 Release 的 FPK：
 
 ```bash
-appcenter-cli install-fpk fnradio-<版本>-fnos-amd64.fpk --volume 1
+appcenter-cli install-fpk fnradio-<版本>-fnos-{amd64|arm64}.fpk --volume 1
 ```
 
-当前版本 **v0.0.63**。服务端口 `32610`（安装向导可改）；卸载向导可选保留或删除数据。
+当前版本 **v0.0.63**，同时提供 x86-64（amd64）与 ARM64（arm64）两个原生包。服务端口 `32610`（安装向导可改）；卸载向导可选保留或删除数据。
 
 在线数据源/版本清单可选：设置环境变量 `FNRADIO_CONFIG_URL` 指向裸文件根地址；不设则用内置清单（离线可用）。
 
 ## 构建
 
 ```bash
-cd source/go-src && go build -trimpath -ldflags "-s -w" -o ../app/bin/fnradio .
+cd source/go-src && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../app/bin/fnradio .
+# arm64: GOARCH=arm64 同上，manifest platform 改 arm 后分别打包
 FNPACK_BIN=/path/to/fnpack python3 build_gradio.py
 python3 scripts/ci_gate.py --root .
 ```
