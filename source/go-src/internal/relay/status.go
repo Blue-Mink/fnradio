@@ -356,7 +356,6 @@ func (r *Relay) writeStatus() {
 	_ = os.WriteFile(r.statusPath, data, 0o644)
 }
 
-
 /* ---------- 连通性自动监测 / 手动刷新 ---------- */
 
 // initConnAuto 启动时读取自动监测开关（默认开）。持久化在 <DataDir>/conn-auto.conf。

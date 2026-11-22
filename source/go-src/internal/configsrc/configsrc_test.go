@@ -119,8 +119,8 @@ func TestNoCacheFallsBackToDefault(t *testing.T) {
 
 func TestBadJSONRejected(t *testing.T) {
 	srv := newMockRemote(t, nil, map[string]string{
-		"sources.json":  `{"sources":[""],"cn_sources":[]}`, // 空字符串 → 无效
-		"version.json":  `{broken`,
+		"sources.json": `{"sources":[""],"cn_sources":[]}`, // 空字符串 → 无效
+		"version.json": `{broken`,
 	})
 	defer srv.Close()
 	c := newClient(srv.URL, t.TempDir())

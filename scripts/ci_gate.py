@@ -9,9 +9,18 @@ from __future__ import annotations
 import argparse, hashlib, json, os, re, subprocess, sys, tarfile, io
 from pathlib import Path
 
+class _Missing:
+    returncode = 127
+    stdout = ""
+    stderr = "command not found"
+
 def run(cmd, cwd=None, env=None, ok=(0,)):
     print("  $", " ".join(str(c) for c in cmd))
-    r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    try:
+        r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    except FileNotFoundError as ex:
+        print("    command not found:", ex)
+        return _Missing()
     if r.returncode not in ok:
         print("    rc=%d\n    stdout=%s\n    stderr=%s" % (r.returncode, r.stdout[-500:], r.stderr[-800:]))
     return r

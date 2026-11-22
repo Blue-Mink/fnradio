@@ -14,3 +14,4 @@ frontend-v2/
 upstream/
 icon/_backup_*/
 *.bak-gap
+PROGRESS.md

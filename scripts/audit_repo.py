@@ -75,13 +75,18 @@ def check_meta(root: Path):
     if not ver:
         errs.append("manifest 无 version"); return errs, None
     v = ver.group(1)
-    # fpk.sha256 必须指向当前版本 sha 文件名
-    sh = (root / "fpk.sha256").read_text(encoding="utf-8").strip()
-    m = re.match(r"^([0-9a-f]{64})\s+fnradio-([0-9.]+)-fnos-amd64\.fpk$", sh)
-    if not m:
-        errs.append("fpk.sha256 格式错: %r" % sh)
-    elif m.group(2) != v:
-        errs.append("fpk.sha256 版本 %s != manifest %s" % (m.group(2), v))
+    # fpk.sha256 支持双架构：amd64 必填，arm64 可选；逐行校验版本与架构
+    sh_lines = [l.strip() for l in (root / "fpk.sha256").read_text(encoding="utf-8").splitlines() if l.strip()]
+    seen = set()
+    for line in sh_lines:
+        m = re.match(r"^([0-9a-f]{64})\s+fnradio-([0-9.]+)-fnos-(amd64|arm64)\.fpk$", line)
+        if not m:
+            errs.append("fpk.sha256 行格式错: %r" % line); continue
+        if m.group(2) != v:
+            errs.append("fpk.sha256 版本 %s != manifest %s" % (m.group(2), v))
+        seen.add(m.group(3))
+    if "amd64" not in seen:
+        errs.append("fpk.sha256 缺 amd64 条目")
     # README 不得残留旧版本安装命令
     rd = (root / "README.md").read_text(encoding="utf-8")
     # 动态取当前版本，避免升版后门禁写死旧号而恒报错

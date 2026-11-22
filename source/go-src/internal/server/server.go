@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/Blue-Mink/fnradio/internal/configsrc"
-	"github.com/Blue-Mink/fnradio/internal/cover"
 	"github.com/Blue-Mink/fnradio/internal/core"
+	"github.com/Blue-Mink/fnradio/internal/cover"
 	"github.com/Blue-Mink/fnradio/internal/gwproxy"
 	"github.com/Blue-Mink/fnradio/internal/relay"
 )
