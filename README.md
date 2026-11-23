@@ -27,7 +27,7 @@
 
 | # | 做什么 | 说明 |
 | --- | --- | --- |
-| 1 | [下载 FPK](https://github.com/Blue-Mink/fnradio/releases/latest) | 当前 `0.0.63` · x86-64 `4edc830e…` / arm64 `b66fbf3e…`（校验值见 [fpk.sha256](fpk.sha256)） |
+| 1 | [下载 FPK](https://github.com/Blue-Mink/fnradio/releases/latest) | 当前 `0.0.63` · x86-64 `a453acf7…` / arm64 `18ea09c4…`（校验值见 [fpk.sha256](fpk.sha256)） |
 | 2 | 应用中心 → 手动安装 | 向导可改 Web 端口（默认 `32610`）；`--volume 1` |
 | 3 | 桌面打开「世界之声」 | 统一网关入口 `/app/fnradio/`，继承面板登录 |
 | 4 | （可选）自定义数据源 | 设置环境变量 `FNRADIO_CONFIG_URL` 指向裸文件根地址；不设则用内置清单（离线可用） |
@@ -42,7 +42,7 @@
 | 能力 | 说明 |
 | --- | --- |
 | 电台发现 | 搜索 / 流派 / 年代 / 国家地区 / 语言多分组，首页自定义排序与手动添加 |
-| 连通状态 | 列表圆点显示可连通 / 不稳定 / 失败 / 待检，绿=可连、橙=不稳、黄=失败、灰=待检 |
+| 连通状态 | 列表圆点四级——绿=可连通 / 橙=不稳定 / 黄=失败 / 灰=待检 |
 | 播放与收藏 | 收藏 / 历史 / 主题切换 / 多语言界面；直播流代理回退 + 可开关科学加速 |
 | 飞牛音乐打通 | 电台同步进「歌单」，与「飞牛音源扩展」socket 链式共存（配置互不删除） |
 | 移动端适配 | 390px 无横向溢出，桌面/列表图标走飞牛两条独立通道（全高清 640 口径，见 [DESIGN.md](icon/DESIGN.md)） |
@@ -61,37 +61,28 @@ flowchart LR
 
 ## 开发
 
-源码位于 `source/go-src/`（Go 1.27.4，模块 `github.com/Blue-Mink/fnradio`），前端 web 资源 `go:embed` 内嵌；`source/` 为打包树，`icon/` 为图标资产与 [设计说明](icon/DESIGN.md)。
+| 路径 | 用途 |
+| --- | --- |
+| `source/go-src/` | Go 单二进制源码（Go 1.27.4，模块 `github.com/Blue-Mink/fnradio`）；web 前端 `go:embed` 内嵌 |
+| `source/` | FPK 打包树（manifest / cmd / config / wizard / app） |
+| `icon/` | 图标母版与槽位，设计见 [DESIGN.md](icon/DESIGN.md) |
+| `scripts/` | 脱敏审计与 CI 门禁脚本 |
 
-### 构建与打包（fn-fpk-builder-skill 标准流程）
+Go 依赖 `github.com/Blue-Mink/gosvg`（自研 SVG 渲染器，独立仓库）由 `go.mod` 的 `replace` 指向 `../gosvg`，本地构建前需先就位。更细的源码结构见 [Go 源码说明](source/go-src/README.md)。
 
-本项目使用 [fn-fpk-builder-skill](https://github.com/Blue-Mink/fn-fpk-builder-skill) 的 `fpk.py` 构建双架构 FPK——源树只读、staging 隔离、构建前后双审计：
+### 构建 FPK
+
+仓库自带 [build_gradio.py](build_gradio.py)：复制打包树、排除缓存与依赖、`fnpack build`，再按版本命名并生成 `.sha256`。只需给出 fnpack 1.2.3 的路径：
 
 ```bash
-SKILL=<fn-fpk-builder-skill 目录>
-FNPACK=<技能缓存的 fnpack 1.2.3>
-
-# 1) 公共项目树：manifest / cmd / config / wizard / ICON* / app/ui（不含架构二进制）
-# 2) 二进制：Go 1.27.4 交叉编译，CGO_ENABLED=0
-cd source/go-src
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath \
-  -ldflags "-s -w -X github.com/Blue-Mink/fnradio/internal/relay.AppVersion=0.0.63" \
-  -o <project>/app/bin/fnradio .
-# arm64: GOARCH=arm64，输出到 <overlay-arm64>/app/bin/fnradio
-
-# 3) 技能构建（overlay 只放对应架构二进制，manifest platform 自动改写）
-python3 $SKILL/scripts/fpk.py build --fnpack $FNPACK \
-  --project <project> --out dist \
-  --arch both --overlay-amd64 <overlay-amd64> --overlay-arm64 <overlay-arm64> \
-  --version 0.0.63
-
-# 4) 双架构产物审计（native binaries 架构 / {0} 图标槽位 / manifest.checksum）
-python3 $SKILL/scripts/fpk.py inspect dist/fnradio-0.0.63-fnos-amd64.fpk --target-arch amd64
-python3 $SKILL/scripts/fpk.py inspect dist/fnradio-0.0.63-fnos-arm64.fpk --target-arch arm64
+FNPACK_BIN=<fnpack 1.2.3 路径> python3 build_gradio.py
+# 产物：dist/fnradio-<version>-fnos-amd64.fpk (+ .sha256)
 ```
 
+arm64 发布包用同一棵打包树、逐架构替换 `app/bin/fnradio` 后打包（`manifest.platform` 相应改为 `arm`）；版本号取自 `source/manifest`，构建时经 `-ldflags -X …AppVersion` 注入，装机后由平台 `TRIM_APPVER` 覆盖为权威值。发布产物可用 [fn-fpk-builder-skill](https://github.com/Blue-Mink/fn-fpk-builder-skill) 的 `fpk.py inspect --target-arch amd64|arm64` 审计原生架构、`{0}` 图标槽位与 manifest.checksum。
+
 > [!NOTE]
-> `manifest.checksum` 由 fnpack 写入包内 manifest（= MD5(app.tgz)），随 gzip 时间戳变化；源码树 `source/manifest` 不含该字段。`icon/slots/` 是图标母版落点，`source/app/ui/images/` 才是 FPK 真正取用的槽位，两者 md5 必须一致。
+> `manifest.checksum` 由 fnpack 写入包内 manifest（= MD5(app.tgz)），随 gzip 时间戳变化，源码树 `source/manifest` 不含该字段。`icon/slots/` 是图标母版落点，`source/app/ui/images/` 才是 FPK 真正取用的槽位，两者 md5 必须一致。
 
 ### CI 门禁
 

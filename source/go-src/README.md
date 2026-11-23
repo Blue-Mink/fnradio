@@ -16,7 +16,7 @@
 
 ## 依赖
 
-- 模块 `github.com/Blue-Mink/fnradio`（Go 1.27.3）
+- 模块 `github.com/Blue-Mink/fnradio`（Go 1.27.4）
 - `github.com/Blue-Mink/gosvg`（自研纯 Go SVG 渲染器，独立仓库，见
   `bluemink/gosvg`；`go.mod` 中 `replace github.com/Blue-Mink/gosvg => ../gosvg`
   指向其本地克隆，构建时需先就位该依赖）
