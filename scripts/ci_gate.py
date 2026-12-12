@@ -28,7 +28,7 @@ def run(cmd, cwd=None, env=None, ok=(0,)):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
-    ap.add_argument("--skip-go", action="store_true", help="跳过 go vet/test（gosvg 未就位时显式声明）")
+    ap.add_argument("--skip-go", action="store_true", help="跳过 go vet/test（仅本地离线排障用；CI 默认执行）")
     ap.add_argument("--skip-fpk", action="store_true", help="跳过 FPK 深度审计（无 fnpack/无产物时）")
     a = ap.parse_args()
     root = Path(a.root).resolve()
@@ -40,7 +40,7 @@ def main():
 
     print("[2/5] Go 静态检查与单测")
     if a.skip_go:
-        print("  SKIP (--skip-go)：gosvg 为内网私有依赖，CI 未配置凭据时不重建二进制")
+        print("  SKIP (--skip-go)：仅本地离线排障显式跳过；CI 默认不跳过")
     else:
         gd = root / "source/go-src"
         env = dict(os.environ, HOME="/tmp", GOPATH="/tmp/gopath",

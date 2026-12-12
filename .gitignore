@@ -5,6 +5,7 @@ __pycache__/
 *.tgz
 # 本地依赖克隆（含内网凭据配置，绝不入库）
 source/gosvg/
+source/gosvg
 gosvg/
 # 工作区过程文件
 work/

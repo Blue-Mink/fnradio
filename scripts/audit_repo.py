@@ -134,8 +134,18 @@ def check_no_pycache(root: Path):
 def check_pack_tree(root: Path):
     errs = []
     src = root / "source"
+    # 只拦会被 git 跟踪、从而真的进入公开仓/产物的目录；
+    # 本地被 .gitignore 忽略的依赖克隆（如离线开发的 source/gosvg/）不算违规。
+    import subprocess
     for forbidden in ["gosvg", "__pycache__"]:
-        if (src / forbidden).exists():
+        fp = src / forbidden
+        if not fp.exists():
+            continue
+        tracked = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", str(fp.relative_to(root))],
+            cwd=str(root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ).returncode == 0
+        if tracked:
             errs.append("source/ 含禁止目录 %s" % forbidden)
     # 图标槽位 {0} 兜底必须存在
     for p in ["app/ui/images/icon_0.png", "app/ui/images/icon_64.png",

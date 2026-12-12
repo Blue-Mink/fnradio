@@ -1,3 +1,5 @@
+github.com/Blue-Mink/gosvg v0.5.0 h1:Rho4RhceLiBPcaEr+IALgBQW9p3V97RNODsZqmSwsQM=
+github.com/Blue-Mink/gosvg v0.5.0/go.mod h1:Jkt8Yq7X3MXWNQyZ/ZezkiGFsRthiTmJCjHzlcwsenA=
 golang.org/x/image v0.47.0 h1:za/8gVz++PPZqmZJBNSISICN5Rrj5zixP/8K++fgmqo=
 golang.org/x/image v0.47.0/go.mod h1:IkN5o4A7vq55vXN8FWjjnhg9Rs2GOtffqsSi9mWAKYE=
 golang.org/x/sys v0.49.0 h1:XbzkgYJHdqh/8m2Uu0W/dQv8nktxx4BFHp1M0gROTXA=

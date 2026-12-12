@@ -88,7 +88,7 @@ arm64 发布包用同一棵打包树、逐架构替换 `app/bin/fnradio` 后打�
 
 ```bash
 python3 scripts/audit_repo.py --root .          # 脱敏 / 元信息 / 脚本语法 / 打包树
-python3 scripts/ci_gate.py --root . --skip-go   # 全门禁（--skip-go：gosvg 私有依赖不在公开 CI）
+python3 scripts/ci_gate.py --root .             # 全门禁（gosvg 为公开 module，CI 正常重建 Go）
 ```
 
 GitHub Actions 在 push / PR 时自动跑同一份 `ci_gate.py`（见 `.github/workflows/ci.yml`），本地与 CI 等价。
