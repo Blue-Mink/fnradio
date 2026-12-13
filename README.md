@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="FPK" src="https://img.shields.io/badge/FPK-0.0.63-2563eb?style=flat-square">
+  <img alt="FPK" src="https://img.shields.io/badge/FPK-0.0.65-2563eb?style=flat-square">
   <img alt="Go" src="https://img.shields.io/badge/Go-single_binary-00add8?style=flat-square&logo=go&logoColor=white">
   <img alt="Platform" src="https://img.shields.io/badge/fnOS-x86__64_%7C_arm64-7c3aed?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-111827?style=flat-square"></a>
@@ -27,7 +27,7 @@
 
 | # | 做什么 | 说明 |
 | --- | --- | --- |
-| 1 | [下载 FPK](https://github.com/Blue-Mink/fnradio/releases/latest) | 当前 `0.0.63` · x86-64 `a453acf7…` / arm64 `18ea09c4…`（校验值见 [fpk.sha256](fpk.sha256)） |
+| 1 | [下载 FPK](https://github.com/Blue-Mink/fnradio/releases/latest) | 当前 `0.0.65` · x86-64 `0c2b98af…` / arm64 `fa094c86…`（校验值见 [fpk.sha256](fpk.sha256)） |
 | 2 | 应用中心 → 手动安装 | 向导可改 Web 端口（默认 `32610`）；`--volume 1` |
 | 3 | 桌面打开「世界之声」 | 统一网关入口 `/app/fnradio/`，继承面板登录 |
 | 4 | （可选）自定义数据源 | 设置环境变量 `FNRADIO_CONFIG_URL` 指向裸文件根地址；不设则用内置清单（离线可用） |
@@ -68,14 +68,14 @@ flowchart LR
 | `icon/` | 图标母版与槽位，设计见 [DESIGN.md](icon/DESIGN.md) |
 | `scripts/` | 脱敏审计与 CI 门禁脚本 |
 
-Go 依赖 `github.com/Blue-Mink/gosvg`（自研 SVG 渲染器，独立仓库）由 `go.mod` 的 `replace` 指向 `../gosvg`，本地构建前需先就位。更细的源码结构见 [Go 源码说明](source/go-src/README.md)。
+Go 依赖 `github.com/Blue-Mink/gosvg`（自研 SVG 渲染器，独立公开仓库）已在 `go.mod` 中以 `require github.com/Blue-Mink/gosvg v0.5.0` 正规声明，公开 CI 可直接重建，无需本地 `replace`。更细的源码结构见 [Go 源码说明](source/go-src/README.md)。
 
 ### 构建 FPK
 
-仓库自带 [build_gradio.py](build_gradio.py)：复制打包树、排除缓存与依赖、`fnpack build`，再按版本命名并生成 `.sha256`。只需给出 fnpack 1.2.3 的路径：
+仓库自带 [build_gradio.py](build_gradio.py)：复制打包树、排除缓存与依赖、`fnpack build`，再按版本命名并生成 `.sha256`。只需给出 fnpack 1.3.4 的路径（默认签名打包）：
 
 ```bash
-FNPACK_BIN=<fnpack 1.2.3 路径> python3 build_gradio.py
+FNPACK_BIN=<fnpack 1.3.4 路径> python3 build_gradio.py
 # 产物：dist/fnradio-<version>-fnos-amd64.fpk (+ .sha256)
 ```
 
